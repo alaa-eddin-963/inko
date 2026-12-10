@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">InkLayer</string>
+    <string name="app_tagline">Write Anywhere.</string>
+    <string name="notif_channel_overlay">InkLayer Overlay</string>
+    <string name="notif_overlay_title">InkLayer is active</string>
+    <string name="notif_overlay_text">Tap the pen bubble to write. Long-press it to turn off.</string>
+    <string name="notif_channel_capture">Screen Capture</string>
+    <string name="overlay_permission_required">InkLayer needs permission to draw over other apps.</string>
+    <string name="pen_service_summary">Lets your finger scroll and tap apps while the S Pen draws.</string>
+    <string name="pen_service_description">InkLayer only uses this while its toolbar is in Draw mode: it takes S Pen input so the pen can write on the ink layer, while finger touches keep going to the app underneath. It reads no screen content and nothing leaves your device.</string>
+</resources>
