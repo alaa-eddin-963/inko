@@ -23,6 +23,7 @@ sealed interface ToolbarAction {
     data object StickyNote : ToolbarAction
     data object Save : ToolbarAction
     data object Vocabulary : ToolbarAction
+    data object SaveClipboard : ToolbarAction
     data object ClearAll : ToolbarAction
     data object TurnOff : ToolbarAction
 }

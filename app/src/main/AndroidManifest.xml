@@ -44,6 +44,27 @@
             </intent-filter>
         </activity>
 
+        <!-- "Save to InkLayer": text-selection menu in every app, share sheet, and the toolbar -->
+        <activity
+            android:name=".capture.QuickSaveActivity"
+            android:exported="true"
+            android:label="@string/quick_save_label"
+            android:theme="@style/Theme.InkLayer.Sheet"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".capture.CaptureConsentActivity"
             android:exported="false"

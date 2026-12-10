@@ -48,3 +48,13 @@ data class VocabularyEntryEntity(
     val isLearned: Boolean,
     val createdAt: Long
 )
+
+/** A saved piece of text (from the selection menu, the clipboard or typed), easy to copy back. */
+@Entity(tableName = "text_notes")
+data class TextNoteEntity(
+    @PrimaryKey val id: String,
+    val text: String,
+    val isPinned: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long
+)

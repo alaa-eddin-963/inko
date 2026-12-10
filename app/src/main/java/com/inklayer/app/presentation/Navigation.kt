@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.inklayer.app.presentation.screens.AnnotationLibraryScreen
 import com.inklayer.app.presentation.screens.HomeScreen
+import com.inklayer.app.presentation.screens.NotesScreen
 import com.inklayer.app.presentation.screens.SettingsScreen
 import com.inklayer.app.presentation.screens.StickyNotesScreen
 import com.inklayer.app.vocabulary.VocabularyAddEditScreen
@@ -34,6 +35,7 @@ fun AppNavHost(
         composable("library") { AnnotationLibraryScreen(navController) }
         composable("sticky") { StickyNotesScreen(navController) }
         composable("vocabulary") { VocabularyScreen(navController) }
+        composable("notes") { NotesScreen(navController) }
         composable("vocabulary_add") { VocabularyAddEditScreen(navController, entryId = null) }
         composable("vocabulary_edit/{id}") { backStackEntry ->
             VocabularyAddEditScreen(navController, entryId = backStackEntry.arguments?.getString("id"))

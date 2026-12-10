@@ -4,4 +4,14 @@
         <item name="android:statusBarColor">@color/ink_charcoal</item>
         <item name="android:windowBackground">@color/ink_charcoal</item>
     </style>
+    <!-- Floating "Save to InkLayer" sheet: see-through so the app underneath stays visible -->
+    <style name="Theme.InkLayer.Sheet" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
 </resources>

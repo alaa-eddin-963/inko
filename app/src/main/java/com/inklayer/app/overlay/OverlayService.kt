@@ -16,6 +16,7 @@ import com.inklayer.app.InkLayerApp
 import com.inklayer.app.R
 import com.inklayer.app.capture.CaptureConsentActivity
 import com.inklayer.app.capture.CaptureSignals
+import com.inklayer.app.capture.QuickSaveActivity
 import com.inklayer.app.core.DrawingTool
 import com.inklayer.app.core.StrokeSerializer
 import com.inklayer.app.data.StickyNoteRepository
@@ -215,6 +216,16 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 toolbarState.panel = ToolbarPanel.NONE
                 setMode(OverlayMode.BROWSE)
                 openVocabularyQuickAdd()
+            }
+            ToolbarAction.SaveClipboard -> {
+                toolbarState.panel = ToolbarPanel.NONE
+                // Let the pen and keyboard reach the sheet instead of the ink layer.
+                setMode(OverlayMode.BROWSE)
+                startActivity(
+                    Intent(this, QuickSaveActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(QuickSaveActivity.EXTRA_FROM_CLIPBOARD, true)
+                )
             }
             ToolbarAction.ClearAll -> {
                 toolbarState.panel = ToolbarPanel.NONE

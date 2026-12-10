@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.inklayer.app.InkLayerApp
+import com.inklayer.app.core.Clipboard
 import com.inklayer.app.data.VocabularyEntry
 import com.inklayer.app.data.VocabularyRepository
 import com.inklayer.app.presentation.components.EmptyState
@@ -154,6 +156,7 @@ fun VocabularyScreen(navController: NavHostController) {
 
 @Composable
 private fun WordCard(entry: VocabularyEntry, onOpen: () -> Unit, onToggleLearned: () -> Unit) {
+    val context = LocalContext.current
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -191,6 +194,14 @@ private fun WordCard(entry: VocabularyEntry, onOpen: () -> Unit, onToggleLearned
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            IconButton(onClick = { Clipboard.copy(context, entry.word) }) {
+                Icon(
+                    Icons.Filled.ContentCopy,
+                    contentDescription = "Copy word",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    modifier = Modifier.size(20.dp)
+                )
             }
             IconButton(onClick = onToggleLearned) {
                 Icon(

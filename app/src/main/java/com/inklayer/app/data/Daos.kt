@@ -69,3 +69,18 @@ interface VocabularyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCollection(entity: VocabularyCollectionEntity)
 }
+
+@Dao
+interface TextNoteDao {
+    @Query("SELECT * FROM text_notes ORDER BY isPinned DESC, updatedAt DESC")
+    fun observeAll(): Flow<List<TextNoteEntity>>
+
+    @Query("SELECT * FROM text_notes WHERE text LIKE '%' || :query || '%' ORDER BY isPinned DESC, updatedAt DESC")
+    fun search(query: String): Flow<List<TextNoteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: TextNoteEntity)
+
+    @Query("DELETE FROM text_notes WHERE id = :id")
+    suspend fun deleteById(id: String)
+}

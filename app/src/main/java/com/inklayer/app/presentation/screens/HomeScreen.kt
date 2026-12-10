@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Settings
@@ -139,6 +140,7 @@ fun HomeScreen(
                 NavRow(Icons.Filled.PhotoLibrary, "Saved annotations", "Screenshots you saved with ink") { navController.navigate("library") }
                 NavRow(Icons.Filled.StickyNote2, "Sticky notes", "Floating handwritten notes") { navController.navigate("sticky") }
                 NavRow(Icons.Filled.MenuBook, "Vocabulary", "Words you collected while reading") { navController.navigate("vocabulary") }
+                NavRow(Icons.Filled.Notes, "Notes", "Saved text. Copy it back with one tap") { navController.navigate("notes") }
                 NavRow(Icons.Filled.Settings, "Settings", "Pen defaults, toolbar, theme") { navController.navigate("settings") }
             }
         }
@@ -255,7 +257,8 @@ private fun HowToCard() {
             Step("1", "Tap the pen bubble to open the toolbar and start writing.")
             Step("2", "Tap Draw ↔ Touch to switch between writing and letting the pen use the app. Your ink stays.")
             Step("3", "Hold the S Pen side button to erase quickly.")
-            Step("4", "Tap ✕ to hide the toolbar. Long-press the bubble, or use ⋯ → Turn off, to stop InkLayer.")
+            Step("4", "Select text in any app and tap \"Save to InkLayer\" to keep it as a word or a note.")
+            Step("5", "Tap ✕ to hide the toolbar. Long-press the bubble, or use ⋯ → Turn off, to stop InkLayer.")
         }
     }
 }

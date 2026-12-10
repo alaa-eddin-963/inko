@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.HighlightAlt
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Close
@@ -339,6 +340,7 @@ private fun MorePanel(onAction: (ToolbarAction) -> Unit) {
         MenuItem(Icons.Filled.StickyNote2, "New sticky note") { onAction(ToolbarAction.StickyNote) }
         MenuItem(Icons.Filled.Screenshot, "Save screenshot") { onAction(ToolbarAction.Save) }
         MenuItem(Icons.Filled.MenuBook, "Add vocabulary word") { onAction(ToolbarAction.Vocabulary) }
+        MenuItem(Icons.Filled.ContentPaste, "Save copied text") { onAction(ToolbarAction.SaveClipboard) }
         MenuItem(
             Icons.Filled.DeleteSweep,
             if (confirmClear) "Tap again to clear all ink" else "Clear all ink",
