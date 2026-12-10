@@ -19,7 +19,15 @@ private val DarkColors = darkColorScheme(
     onBackground = InkWhite,
     surface = InkCharcoalLight,
     onSurface = InkWhite,
-    secondary = InkViolet
+    secondary = InkViolet,
+    // Buttons like the floating "Add" button and selected chips use container colours; without
+    // these Material falls back to its default purple.
+    primaryContainer = Color(0xFF1E4A9A),
+    onPrimaryContainer = InkWhite,
+    secondaryContainer = Color(0xFF1C3666),
+    onSecondaryContainer = InkWhite,
+    surfaceVariant = Color(0xFF252833),
+    onSurfaceVariant = Color(0xFFB9BCC8)
 )
 
 private val LightColors = lightColorScheme(
@@ -29,7 +37,11 @@ private val LightColors = lightColorScheme(
     onBackground = Color(0xFF121319),
     surface = Color.White,
     onSurface = Color(0xFF121319),
-    secondary = InkViolet
+    secondary = InkViolet,
+    primaryContainer = Color(0xFFD6E4FF),
+    onPrimaryContainer = Color(0xFF0B2A66),
+    secondaryContainer = Color(0xFFDCE6FA),
+    onSecondaryContainer = Color(0xFF0B2A66)
 )
 
 @Composable

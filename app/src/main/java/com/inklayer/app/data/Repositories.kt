@@ -32,8 +32,10 @@ class AnnotationRepository(private val dao: AnnotationDao) {
         return entity.toModel()
     }
 
+    /** Deletes the record and its saved image file. */
     suspend fun delete(annotation: Annotation) {
         dao.getById(annotation.id)?.let { dao.delete(it) }
+        runCatching { java.io.File(annotation.imagePath).delete() }
     }
 
     private fun AnnotationEntity.toModel() = Annotation(
