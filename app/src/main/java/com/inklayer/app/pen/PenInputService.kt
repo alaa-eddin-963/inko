@@ -1,6 +1,7 @@
 package com.inklayer.app.pen
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -41,7 +42,18 @@ class PenInputService : AccessibilityService() {
         h(event)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** Tracks which app is in front, so each app can keep its own ink. Only the package is used. */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        val cls = event.className?.toString() ?: return
+        if (pkg == packageName) return
+        // Only real activities count as "switching app" (not dialogs, keyboards, toasts, panels).
+        val isActivity = runCatching {
+            packageManager.getActivityInfo(ComponentName(pkg, cls), 0)
+        }.isSuccess
+        if (isActivity) _foregroundApp.value = pkg
+    }
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -76,6 +88,10 @@ class PenInputService : AccessibilityService() {
 
         private var instance: PenInputService? = null
         private var wantIntercept = false
+
+        private val _foregroundApp = MutableStateFlow<String?>(null)
+        /** Package of the app currently in front (null until the first app switch is seen). */
+        val foregroundApp: StateFlow<String?> = _foregroundApp.asStateFlow()
 
         private val _connected = MutableStateFlow(false)
         /** True while the user has this service switched on in Accessibility settings. */

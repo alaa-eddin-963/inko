@@ -75,6 +75,15 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             PenInputService.connected.collect { updatePenCapture() }
         }
         lifecycleScope.launch {
+            settingsRepository.settings.collect { s ->
+                separateInkPerApp = s.separateInkPerApp
+                toolbarState.vertical = s.toolbarOrientation == ToolbarOrientation.VERTICAL
+            }
+        }
+        lifecycleScope.launch {
+            PenInputService.foregroundApp.collect { pkg -> if (pkg != null) switchInkToApp(pkg) }
+        }
+        lifecycleScope.launch {
             CaptureSignals.hideOverlays.collect { hide ->
                 overlayManager.setHiddenForCapture(hide)
                 stickyNoteWindowManager.setHiddenForCapture(hide)
@@ -112,6 +121,24 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             stickyNoteWindowManager.createNoteAtCenter()
         }
         return START_STICKY
+    }
+
+    // ---- separate ink per app ----------------------------------------------------------------
+
+    private var separateInkPerApp = true
+    private var currentApp: String? = null
+    private val inkByApp = mutableMapOf<String, List<com.inklayer.app.core.InkStroke>>()
+
+    /** Puts away the current app's ink and brings back the ink last drawn over [pkg]. */
+    private fun switchInkToApp(pkg: String) {
+        val view = overlayManager.drawingView ?: return
+        val previous = currentApp
+        currentApp = pkg
+        if (!separateInkPerApp || previous == null || previous == pkg) return
+        val strokes = view.engine.currentStrokes()
+        if (strokes.isEmpty()) inkByApp.remove(previous) else inkByApp[previous] = strokes
+        view.loadStrokes(inkByApp[pkg] ?: emptyList())
+        refreshHistory()
     }
 
     private fun setMode(mode: OverlayMode) {

@@ -23,7 +23,9 @@ data class AppSettings(
     val defaultPenWidth: Float = 6f,
     val toolbarOrientation: ToolbarOrientation = ToolbarOrientation.HORIZONTAL,
     val theme: AppTheme = AppTheme.DARK,
-    val startOverlayOnBoot: Boolean = false
+    val startOverlayOnBoot: Boolean = false,
+    /** Each app keeps its own ink; switching apps swaps it (needs the accessibility service). */
+    val separateInkPerApp: Boolean = true
 )
 
 class SettingsRepository(private val context: Context) {
@@ -35,6 +37,7 @@ class SettingsRepository(private val context: Context) {
         val TOOLBAR_ORIENTATION = stringPreferencesKey("toolbar_orientation")
         val THEME = stringPreferencesKey("theme")
         val START_ON_BOOT = booleanPreferencesKey("start_overlay_on_boot")
+        val INK_PER_APP = booleanPreferencesKey("separate_ink_per_app")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -49,7 +52,8 @@ class SettingsRepository(private val context: Context) {
             theme = prefs[Keys.THEME]
                 ?.let { runCatching { AppTheme.valueOf(it) }.getOrNull() }
                 ?: AppTheme.DARK,
-            startOverlayOnBoot = prefs[Keys.START_ON_BOOT] ?: false
+            startOverlayOnBoot = prefs[Keys.START_ON_BOOT] ?: false,
+            separateInkPerApp = prefs[Keys.INK_PER_APP] ?: true
         )
     }
 
@@ -74,6 +78,17 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTheme(theme: AppTheme) {
         context.dataStore.edit { it[Keys.THEME] = theme.name }
+    }
+
+    suspend fun setSeparateInkPerApp(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.INK_PER_APP] = enabled }
+    }
+
+    suspend fun resetFloatingButtonPosition() {
+        context.dataStore.edit {
+            it.remove(Keys.BUTTON_X)
+            it.remove(Keys.BUTTON_Y)
+        }
     }
 
     suspend fun setStartOverlayOnBoot(enabled: Boolean) {

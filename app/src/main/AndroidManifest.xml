@@ -10,7 +10,18 @@
     <!-- User-consented screen capture for Save -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Start the overlay after reboot when the user turned that on -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+
+    <!-- Lets "separate ink per app" recognise which app's screen is open (launchable apps only) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".InkLayerApp"
@@ -60,6 +71,28 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/pen_input_service" />
         </service>
+
+        <service
+            android:name=".system.OverlayTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <receiver
+            android:name=".system.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".capture.ScreenCaptureService"

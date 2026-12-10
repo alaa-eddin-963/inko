@@ -27,6 +27,9 @@ class MainActivity : ComponentActivity() {
             DEEP_LINK_VOCAB_ADD -> "vocabulary_add"
             else -> "home"
         }
+        if (intent.getBooleanExtra(EXTRA_AUTOSTART, false) && hasOverlayPermission()) {
+            startOverlayService()
+        }
         setContent {
             val settings by remember { SettingsRepository(applicationContext) }.settings
                 .collectAsState(initial = null)
@@ -61,6 +64,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_DEEP_LINK = "deep_link"
+        /** Set by the Quick Settings tile when it could not start InkLayer from the shade. */
+        const val EXTRA_AUTOSTART = "autostart"
         const val DEEP_LINK_VOCAB_ADD = "vocab_add"
     }
 }
