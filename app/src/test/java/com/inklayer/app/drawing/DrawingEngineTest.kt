@@ -58,7 +58,7 @@ class DrawingEngineTest {
     }
 
     @Test
-    fun `clear removes all strokes and redo history`() {
+    fun `clear removes all strokes and can be undone`() {
         val engine = DrawingEngine()
         engine.beginStroke(0f, 0f, 1f, 0f, 0xFF000000, 4f, DrawingTool.PEN)
         engine.extendStroke(10f, 10f, 1f, 0f)
@@ -66,8 +66,9 @@ class DrawingEngineTest {
         engine.clear()
 
         assertEquals(0, engine.currentStrokes().size)
-        assertFalse(engine.canUndo())
         assertFalse(engine.canRedo())
+        assertTrue(engine.undo())
+        assertEquals(1, engine.currentStrokes().size)
     }
 
     @Test
@@ -130,5 +131,64 @@ class DrawingEngineTest {
         val r3 = engine.revision
         engine.clear()
         assertTrue(engine.revision > r3)
+    }
+
+    private fun line(engine: DrawingEngine, x0: Float, y0: Float, x1: Float, y1: Float, tool: DrawingTool = DrawingTool.PEN, width: Float = 4f, mode: EraserMode = EraserMode.STROKE) {
+        engine.beginStroke(x0, y0, 1f, 0f, 0xFF000000, width, tool, eraserMode = mode)
+        engine.extendStroke(x1, y1, 1f, 0f)
+        engine.endStroke()
+    }
+
+    @Test
+    fun `erasing is undoable`() {
+        val engine = DrawingEngine()
+        line(engine, 0f, 0f, 100f, 0f)
+        line(engine, 50f, -20f, 50f, 20f, DrawingTool.ERASER, width = 10f)
+        assertEquals(0, engine.currentStrokes().size)
+        assertTrue(engine.undo())
+        assertEquals(1, engine.currentStrokes().size)
+    }
+
+    @Test
+    fun `eraser crossing a long segment between two samples still hits it`() {
+        val engine = DrawingEngine()
+        line(engine, 0f, 0f, 1000f, 0f) // only two points, far apart
+        line(engine, 500f, -30f, 500f, 30f, DrawingTool.ERASER, width = 10f)
+        assertEquals(0, engine.currentStrokes().size)
+    }
+
+    @Test
+    fun `partial eraser splits a stroke in two`() {
+        val engine = DrawingEngine()
+        line(engine, 0f, 0f, 1000f, 0f)
+        line(engine, 500f, -30f, 500f, 30f, DrawingTool.ERASER, width = 10f, mode = EraserMode.PARTIAL)
+        val parts = engine.currentStrokes()
+        assertEquals(2, parts.size)
+        assertTrue(parts.all { s -> s.points.none { it.x in 490f..510f } })
+        assertTrue(parts.any { s -> s.points.any { it.x < 100f } })
+        assertTrue(parts.any { s -> s.points.any { it.x > 900f } })
+    }
+
+    @Test
+    fun `lasso selects enclosed strokes and move and delete are undoable`() {
+        val engine = DrawingEngine()
+        line(engine, 10f, 10f, 20f, 20f)      // inside
+        line(engine, 200f, 200f, 210f, 210f)  // outside
+        val square = listOf(
+            com.inklayer.app.core.InkPoint(0f, 0f), com.inklayer.app.core.InkPoint(50f, 0f),
+            com.inklayer.app.core.InkPoint(50f, 50f), com.inklayer.app.core.InkPoint(0f, 50f)
+        )
+        val selected = engine.strokesInside(square)
+        assertEquals(1, selected.size)
+
+        engine.moveStrokes(selected, 100f, 0f)
+        val moved = engine.currentStrokes().first { it.id in selected }
+        assertEquals(110f, moved.points.first().x, 0.001f)
+
+        engine.deleteStrokes(selected)
+        assertEquals(1, engine.currentStrokes().size)
+        assertTrue(engine.undo())
+        assertTrue(engine.undo())
+        assertEquals(10f, engine.currentStrokes().first { it.id in selected }.points.first().x, 0.001f)
     }
 }

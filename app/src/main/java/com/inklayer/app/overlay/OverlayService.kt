@@ -160,6 +160,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             currentTool = toolbarState.tool
             currentColor = toolbarState.color
             currentWidth = toolbarState.width
+            eraserMode = toolbarState.eraserMode
         }
     }
 
@@ -180,10 +181,15 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             }
             is ToolbarAction.SelectColor -> {
                 toolbarState.color = action.color
-                if (toolbarState.tool == DrawingTool.ERASER) toolbarState.tool = DrawingTool.PEN
+                if (toolbarState.tool == DrawingTool.ERASER || toolbarState.tool == DrawingTool.LASSO) toolbarState.tool = DrawingTool.PEN
                 applyPenToView()
                 if (overlayManager.mode != OverlayMode.WRITING) setMode(OverlayMode.WRITING)
                 lifecycleScope.launch { settingsRepository.setDefaultPenColor(action.color) }
+            }
+            is ToolbarAction.SelectEraserMode -> {
+                toolbarState.eraserMode = action.mode
+                toolbarState.panel = ToolbarPanel.NONE
+                applyPenToView()
             }
             is ToolbarAction.SelectWidth -> {
                 toolbarState.widthIndex = action.index

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixNormal
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.HighlightAlt
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.inklayer.app.core.DrawingTool
+import com.inklayer.app.drawing.EraserMode
 import kotlinx.coroutines.delay
 
 private val BarColor = Color(0xF21B1C24)
@@ -109,8 +112,15 @@ fun FloatingToolbar(
                 ToolButton(Icons.Filled.AutoAwesome, "Temporary pen (fades away)", selected = drawing && state.tool == DrawingTool.TEMPORARY) {
                     onAction(ToolbarAction.SelectTool(DrawingTool.TEMPORARY))
                 }
-                ToolButton(Icons.Filled.AutoFixNormal, "Eraser", selected = drawing && state.tool == DrawingTool.ERASER) {
-                    onAction(ToolbarAction.SelectTool(DrawingTool.ERASER))
+                ToolButton(Icons.Filled.AutoFixNormal, "Eraser (tap again for options)", selected = drawing && state.tool == DrawingTool.ERASER) {
+                    if (drawing && state.tool == DrawingTool.ERASER) {
+                        state.panel = if (state.panel == ToolbarPanel.ERASER) ToolbarPanel.NONE else ToolbarPanel.ERASER
+                    } else {
+                        onAction(ToolbarAction.SelectTool(DrawingTool.ERASER))
+                    }
+                }
+                ToolButton(Icons.Filled.HighlightAlt, "Lasso: circle ink to move or delete it", selected = drawing && state.tool == DrawingTool.LASSO) {
+                    onAction(ToolbarAction.SelectTool(DrawingTool.LASSO))
                 }
                 // Current colour + size; opens the style panel.
                 Box(
@@ -167,6 +177,7 @@ fun ToolbarPanelContent(state: ToolbarState, onAction: (ToolbarAction) -> Unit) 
             when (state.panel) {
                 ToolbarPanel.STYLE -> StylePanel(state, onAction)
                 ToolbarPanel.MORE -> MorePanel(onAction)
+                ToolbarPanel.ERASER -> EraserPanel(state, onAction)
                 ToolbarPanel.NONE -> Unit
             }
         }
@@ -297,6 +308,24 @@ private fun StylePanel(state: ToolbarState, onAction: (ToolbarAction) -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EraserPanel(state: ToolbarState, onAction: (ToolbarAction) -> Unit) {
+    Column(Modifier.width(IntrinsicSize.Max).widthIn(min = 220.dp)) {
+        PanelLabel("Eraser")
+        Spacer(Modifier.height(4.dp))
+        MenuItem(
+            Icons.Filled.AutoFixNormal,
+            "Whole stroke",
+            tint = if (state.eraserMode == EraserMode.STROKE) Accent else IconColor
+        ) { onAction(ToolbarAction.SelectEraserMode(EraserMode.STROKE)) }
+        MenuItem(
+            Icons.Filled.ContentCut,
+            "Partial (only what you rub)",
+            tint = if (state.eraserMode == EraserMode.PARTIAL) Accent else IconColor
+        ) { onAction(ToolbarAction.SelectEraserMode(EraserMode.PARTIAL)) }
     }
 }
 

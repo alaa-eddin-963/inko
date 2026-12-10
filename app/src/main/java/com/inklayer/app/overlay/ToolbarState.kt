@@ -5,15 +5,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.inklayer.app.core.DrawingTool
+import com.inklayer.app.drawing.EraserMode
 
 /** Which extra panel is unfolded under (or beside) the main toolbar row. */
-enum class ToolbarPanel { NONE, STYLE, MORE }
+enum class ToolbarPanel { NONE, STYLE, MORE, ERASER }
 
 /** Everything the floating toolbar can ask the overlay service to do. */
 sealed interface ToolbarAction {
     data class SelectTool(val tool: DrawingTool) : ToolbarAction
     data class SelectColor(val color: Long) : ToolbarAction
     data class SelectWidth(val index: Int) : ToolbarAction
+    data class SelectEraserMode(val mode: EraserMode) : ToolbarAction
     data object Undo : ToolbarAction
     data object Redo : ToolbarAction
     data object ToggleMode : ToolbarAction
@@ -38,6 +40,7 @@ class ToolbarState {
     var canRedo by mutableStateOf(false)
     var panel by mutableStateOf(ToolbarPanel.NONE)
     var vertical by mutableStateOf(false)
+    var eraserMode by mutableStateOf(EraserMode.STROKE)
 
     val width: Float get() = WIDTHS[widthIndex]
 

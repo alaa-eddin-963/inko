@@ -7,7 +7,9 @@ enum class DrawingTool {
     HIGHLIGHTER,
     ERASER,
     /** Ink that fades away by itself shortly after you stop writing; never saved or undoable. */
-    TEMPORARY
+    TEMPORARY,
+    /** Selection tool: circle ink to move or delete it. Never stored as a stroke. */
+    LASSO
 }
 
 data class InkPoint(
