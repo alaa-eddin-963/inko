@@ -23,7 +23,9 @@ data class InkStroke(
     val color: Long,
     val width: Float,
     val tool: DrawingTool,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Drawn with a pressure-sensitive pen: width follows pen pressure. False for older strokes. */
+    val pressureSensitive: Boolean = false
 )
 
 /** One screen's worth of strokes, independent of any rendered bitmap. */

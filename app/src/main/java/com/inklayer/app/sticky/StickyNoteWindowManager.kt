@@ -68,6 +68,10 @@ class StickyNoteWindowManager(
         scope.launch { repository.delete(note) }
     }
 
+    fun setHiddenForCapture(hide: Boolean) {
+        activeWindows.values.forEach { it.visibility = if (hide) android.view.View.INVISIBLE else android.view.View.VISIBLE }
+    }
+
     /** The open note windows, for routing pen input to them. */
     fun views(): Collection<android.view.View> = activeWindows.values
 

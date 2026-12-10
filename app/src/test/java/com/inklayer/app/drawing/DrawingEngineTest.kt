@@ -97,4 +97,38 @@ class DrawingEngineTest {
         assertEquals(1, fresh.currentStrokes().size)
         assertFalse(fresh.canRedo())
     }
+
+    @Test
+    fun `pressure flag and active stroke snapshot`() {
+        val engine = DrawingEngine()
+        engine.beginStroke(0f, 0f, 0.3f, 0f, 0xFF000000, 4f, DrawingTool.PEN, pressureSensitive = true)
+        engine.extendStroke(5f, 5f, 0.8f, 0f)
+
+        val live = engine.activeStroke()
+        assertEquals(2, live!!.points.size)
+        assertTrue(live.pressureSensitive)
+
+        val done = engine.endStroke()
+        assertTrue(done!!.pressureSensitive)
+        assertEquals(null, engine.activeStroke())
+    }
+
+    @Test
+    fun `revision changes on every edit of the stroke list`() {
+        val engine = DrawingEngine()
+        val r0 = engine.revision
+        engine.beginStroke(0f, 0f, 1f, 0f, 0xFF000000, 4f, DrawingTool.PEN)
+        engine.extendStroke(1f, 1f, 1f, 0f)
+        engine.endStroke()
+        val r1 = engine.revision
+        assertTrue(r1 > r0)
+        engine.undo()
+        assertTrue(engine.revision > r1)
+        val r2 = engine.revision
+        engine.redo()
+        assertTrue(engine.revision > r2)
+        val r3 = engine.revision
+        engine.clear()
+        assertTrue(engine.revision > r3)
+    }
 }

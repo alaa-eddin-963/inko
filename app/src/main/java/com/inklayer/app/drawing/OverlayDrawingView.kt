@@ -1,17 +1,16 @@
 package com.inklayer.app.drawing
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.util.AttributeSet
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import com.inklayer.app.core.DrawingTool
+import com.inklayer.app.core.InkPoint
 import com.inklayer.app.core.InkStroke
 
 /**
@@ -35,23 +34,32 @@ class OverlayDrawingView @JvmOverloads constructor(
     /** Called whenever the stroke list changes (stroke added/erased, undo, redo, clear, load). */
     var onChanged: (() -> Unit)? = null
 
-    private val renderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-        isDither = true
-    }
-
-    private var livePath: Path? = null
-    private var livePaint: Paint? = null
+    // ---- finished ink is cached in one bitmap; only the live stroke is drawn every frame ----
+    private var inkCache: Bitmap? = null
+    private var inkCanvas: Canvas? = null
+    private var cachedRevision = -1
+    private var cachedCount = 0
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     // ---- temporary (fading) ink: kept apart from the engine, so it is never saved or undone ----
-    private val tempStrokes = mutableListOf<Pair<Path, Paint>>()
+    private val tempStrokes = mutableListOf<InkStroke>()
+    private var tempPoints: MutableList<InkPoint>? = null
     private var tempDrawing = false
     private var tempLastActivity = 0L
 
     init {
         setLayerType(LAYER_TYPE_HARDWARE, null)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        inkCache?.recycle()
+        inkCache = null
+        inkCanvas = null
+        if (w > 0 && h > 0) {
+            inkCache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { inkCanvas = Canvas(it) }
+        }
+        cachedRevision = -1
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -64,17 +72,14 @@ class OverlayDrawingView @JvmOverloads constructor(
             (MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_SECONDARY) != 0
         val effectiveTool = if (toolType == MotionEvent.TOOL_TYPE_ERASER || sideButtonHeld) DrawingTool.ERASER else currentTool
 
-        if (effectiveTool == DrawingTool.TEMPORARY) return handleTemporary(event)
+        if (effectiveTool == DrawingTool.TEMPORARY) return handleTemporary(event, isStylus)
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 engine.beginStroke(
                     event.x, event.y, event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT),
-                    currentColor, currentWidth, effectiveTool
+                    currentColor, currentWidth, effectiveTool, pressureSensitive = isStylus
                 )
-                livePath = Path().apply { moveTo(event.x, event.y) }
-                livePaint = paintFor(effectiveTool, currentColor, currentWidth)
-                invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.historySize) {
@@ -84,44 +89,44 @@ class OverlayDrawingView @JvmOverloads constructor(
                     )
                 }
                 engine.extendStroke(event.x, event.y, event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT))
-                livePath?.lineTo(event.x, event.y)
-                invalidate()
             }
             MotionEvent.ACTION_UP -> {
                 val finished = engine.endStroke()
-                livePath = null
-                livePaint = null
                 invalidate()
                 finished?.let { onStrokeFinished?.invoke(it) }
                 onChanged?.invoke()
+                return true
             }
-            MotionEvent.ACTION_CANCEL -> {
-                engine.cancelStroke()
-                livePath = null
-                livePaint = null
-                invalidate()
-            }
+            MotionEvent.ACTION_CANCEL -> engine.cancelStroke()
             else -> return false
         }
+        invalidate()
         return true
     }
 
-    private fun handleTemporary(event: MotionEvent): Boolean {
+    private fun handleTemporary(event: MotionEvent, pressure: Boolean): Boolean {
         tempLastActivity = SystemClock.uptimeMillis()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 tempDrawing = true
-                val paint = paintFor(DrawingTool.PEN, currentColor, currentWidth).apply {
-                    setShadowLayer(currentWidth * 1.5f, 0f, 0f, currentColor.toInt())
-                }
-                tempStrokes += Path().apply { moveTo(event.x, event.y) } to paint
+                val points = mutableListOf(InkPoint(event.x, event.y, event.pressure))
+                tempPoints = points
+                tempStrokes += InkStroke(
+                    points = points, color = currentColor, width = currentWidth,
+                    tool = DrawingTool.TEMPORARY, pressureSensitive = pressure
+                )
             }
             MotionEvent.ACTION_MOVE -> {
-                val path = tempStrokes.lastOrNull()?.first ?: return true
-                for (i in 0 until event.historySize) path.lineTo(event.getHistoricalX(i), event.getHistoricalY(i))
-                path.lineTo(event.x, event.y)
+                val points = tempPoints ?: return true
+                for (i in 0 until event.historySize) {
+                    points += InkPoint(event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalPressure(i))
+                }
+                points += InkPoint(event.x, event.y, event.pressure)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tempDrawing = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                tempDrawing = false
+                tempPoints = null
+            }
             else -> return false
         }
         postInvalidateOnAnimation()
@@ -140,46 +145,41 @@ class OverlayDrawingView @JvmOverloads constructor(
             tempStrokes.clear()
             return
         }
-        for ((path, paint) in tempStrokes) {
-            paint.alpha = (255 * alpha).toInt()
-            canvas.drawPath(path, paint)
+        for (stroke in tempStrokes) {
+            val paint = StrokeRenderer.paintFor(DrawingTool.PEN, stroke.color, stroke.width).apply {
+                setShadowLayer(stroke.width * 1.5f, 0f, 0f, stroke.color.toInt())
+                this.alpha = (255 * alpha).toInt()
+            }
+            StrokeRenderer.drawStroke(canvas, stroke, paint)
         }
         postInvalidateOnAnimation()
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        StrokeRenderer.draw(canvas, engine.currentStrokes())
-        drawTemporary(canvas)
-        val path = livePath
-        val paint = livePaint
-        if (path != null && paint != null) {
-            canvas.drawPath(path, paint)
+    /** Brings the bitmap cache up to date: appends new strokes, or redraws all after undo/erase. */
+    private fun refreshCache() {
+        val cache = inkCache ?: return
+        val c = inkCanvas ?: return
+        val strokes = engine.currentStrokes()
+        if (engine.revision == cachedRevision) return
+        val appendOnly = cachedRevision >= 0 && strokes.size == cachedCount + 1 && engine.revision == cachedRevision + 1
+        if (appendOnly) {
+            StrokeRenderer.drawStroke(c, strokes.last())
+        } else {
+            cache.eraseColor(Color.TRANSPARENT)
+            StrokeRenderer.draw(c, strokes)
         }
+        cachedRevision = engine.revision
+        cachedCount = strokes.size
     }
 
-    private fun paintFor(tool: DrawingTool, color: Long, width: Float): Paint {
-        return Paint(renderPaint).apply {
-            when (tool) {
-                DrawingTool.PEN, DrawingTool.TEMPORARY -> {
-                    this.color = color.toInt()
-                    this.strokeWidth = width
-                    this.alpha = 255
-                    xfermode = null
-                }
-                DrawingTool.HIGHLIGHTER -> {
-                    this.color = color.toInt()
-                    this.strokeWidth = width * 4
-                    this.alpha = 110
-                    xfermode = null
-                }
-                DrawingTool.ERASER -> {
-                    this.color = Color.TRANSPARENT
-                    this.strokeWidth = width * 3
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-                }
-            }
-        }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        refreshCache()
+        val cache = inkCache
+        if (cache != null) canvas.drawBitmap(cache, 0f, 0f, bitmapPaint)
+        else StrokeRenderer.draw(canvas, engine.currentStrokes())
+        engine.activeStroke()?.let { StrokeRenderer.drawStroke(canvas, it) }
+        drawTemporary(canvas)
     }
 
     fun undo() {

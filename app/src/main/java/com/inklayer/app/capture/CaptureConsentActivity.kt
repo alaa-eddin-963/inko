@@ -29,6 +29,8 @@ class CaptureConsentActivity : Activity() {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
                 putExtra(ScreenCaptureService.EXTRA_STROKES_JSON, strokesJson)
+                putExtra(ScreenCaptureService.EXTRA_OFFSET_X, intent.getIntExtra(EXTRA_OFFSET_X, 0))
+                putExtra(ScreenCaptureService.EXTRA_OFFSET_Y, intent.getIntExtra(EXTRA_OFFSET_Y, 0))
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent)
@@ -41,6 +43,9 @@ class CaptureConsentActivity : Activity() {
 
     companion object {
         const val EXTRA_STROKES_JSON = "strokes_json"
+        /** Where the ink layer's (0,0) sits on the physical screen. */
+        const val EXTRA_OFFSET_X = "offset_x"
+        const val EXTRA_OFFSET_Y = "offset_y"
         private const val REQUEST_CODE = 42
     }
 }

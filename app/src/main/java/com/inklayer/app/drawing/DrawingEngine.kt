@@ -18,13 +18,22 @@ class DrawingEngine {
     private var activeColor: Long = 0xFF000000
     private var activeWidth: Float = 6f
     private var activeTool: DrawingTool = DrawingTool.PEN
+    private var activePressure = false
+
+    /** Number of times the stroke list changed; renderers use it to know when to redraw. */
+    var revision: Int = 0
+        private set
 
     fun currentStrokes(): List<InkStroke> = strokes.toList()
 
     fun canUndo(): Boolean = strokes.isNotEmpty()
     fun canRedo(): Boolean = redoStack.isNotEmpty()
 
-    fun beginStroke(x: Float, y: Float, pressure: Float, tilt: Float, color: Long, width: Float, tool: DrawingTool) {
+    fun beginStroke(
+        x: Float, y: Float, pressure: Float, tilt: Float, color: Long, width: Float, tool: DrawingTool,
+        pressureSensitive: Boolean = false
+    ) {
+        activePressure = pressureSensitive
         activeColor = color
         activeWidth = width
         activeTool = tool
@@ -50,14 +59,25 @@ class DrawingEngine {
             points = points,
             color = activeColor,
             width = activeWidth,
-            tool = activeTool
+            tool = activeTool,
+            pressureSensitive = activePressure
         )
+        revision++
         if (activeTool == DrawingTool.ERASER) {
             eraseIntersecting(stroke)
         } else {
             strokes.add(stroke)
         }
         return stroke
+    }
+
+    /** The stroke being drawn right now (a snapshot), or null. */
+    fun activeStroke(): InkStroke? {
+        val points = activePoints ?: return null
+        return InkStroke(
+            id = "active", points = points.toList(), color = activeColor, width = activeWidth,
+            tool = activeTool, pressureSensitive = activePressure
+        )
     }
 
     fun cancelStroke() {
@@ -67,24 +87,28 @@ class DrawingEngine {
     fun undo(): Boolean {
         if (strokes.isEmpty()) return false
         redoStack.add(strokes.removeAt(strokes.size - 1))
+        revision++
         return true
     }
 
     fun redo(): Boolean {
         if (redoStack.isEmpty()) return false
         strokes.add(redoStack.removeAt(redoStack.size - 1))
+        revision++
         return true
     }
 
     fun clear() {
         strokes.clear()
         redoStack.clear()
+        revision++
     }
 
     fun loadStrokes(initial: List<InkStroke>) {
         strokes.clear()
         strokes.addAll(initial)
         redoStack.clear()
+        revision++
     }
 
     /** Simple radius-based erase: removes any stroke with a point within [eraseRadius] of the eraser path. */

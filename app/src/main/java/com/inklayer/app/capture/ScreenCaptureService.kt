@@ -38,6 +38,9 @@ class ScreenCaptureService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var offsetX = 0
+    private var offsetY = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,6 +50,8 @@ class ScreenCaptureService : Service() {
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         val strokesJson = intent?.getStringExtra(EXTRA_STROKES_JSON) ?: "[]"
+        offsetX = intent?.getIntExtra(EXTRA_OFFSET_X, 0) ?: 0
+        offsetY = intent?.getIntExtra(EXTRA_OFFSET_Y, 0) ?: 0
 
         if (resultData == null) {
             stopSelf()
@@ -54,16 +59,33 @@ class ScreenCaptureService : Service() {
         }
 
         val projectionManager = getSystemService(MediaProjectionManager::class.java)
-        mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
-        captureOneFrame(strokesJson)
+        val projection = projectionManager.getMediaProjection(resultCode, resultData) ?: run {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        mediaProjection = projection
+        // Android 14+ refuses to start capture unless a callback is registered first.
+        projection.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() = restoreOverlays()
+        }, mainHandler)
+
+        // Hide every InkLayer window (toolbar, bubble, live ink) so the screenshot shows only the
+        // app underneath; the ink is then drawn onto it exactly once from the stroke data. The
+        // delay also lets the system consent dialog finish disappearing.
+        CaptureSignals.hideOverlays.value = true
+        mainHandler.postDelayed({ captureOneFrame(strokesJson) }, SETTLE_DELAY_MS)
         return START_NOT_STICKY
     }
 
+    private fun restoreOverlays() {
+        CaptureSignals.hideOverlays.value = false
+    }
+
     private fun captureOneFrame(strokesJson: String) {
-        val metrics = resources.displayMetrics
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
-        val density = metrics.densityDpi
+        val bounds = getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+        val width = bounds.width()
+        val height = bounds.height()
+        val density = resources.displayMetrics.densityDpi
 
         val reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
         imageReader = reader
@@ -76,14 +98,14 @@ class ScreenCaptureService : Service() {
         )
 
         reader.setOnImageAvailableListener({ r ->
-            val image = r.acquireLatestImage()
-            if (image != null) {
-                val bitmap = imageToBitmap(image, width, height)
-                image.close()
-                onFrameCaptured(bitmap, width, height, strokesJson)
-            }
+            val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            r.setOnImageAvailableListener(null, null)
+            val bitmap = imageToBitmap(image, width, height)
+            image.close()
+            restoreOverlays()
             teardownProjection()
-        }, Handler(Looper.getMainLooper()))
+            onFrameCaptured(bitmap, width, height, strokesJson)
+        }, mainHandler)
     }
 
     private fun imageToBitmap(image: android.media.Image, width: Int, height: Int): Bitmap {
@@ -102,7 +124,10 @@ class ScreenCaptureService : Service() {
         val canvas = Canvas(composed)
         canvas.drawBitmap(screenshot, 0f, 0f, null)
         val strokes = StrokeSerializer.fromJson(strokesJson)
+        canvas.save()
+        canvas.translate(offsetX.toFloat(), offsetY.toFloat())
         StrokeRenderer.draw(canvas, strokes)
+        canvas.restore()
 
         val dir = File(filesDir, "annotations").apply { mkdirs() }
         val file = File(dir, "annotation_${System.currentTimeMillis()}.png")
@@ -126,6 +151,8 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        restoreOverlays()
         teardownProjection()
         super.onDestroy()
     }
@@ -140,6 +167,9 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_STROKES_JSON = "strokes_json"
+        const val EXTRA_OFFSET_X = "offset_x"
+        const val EXTRA_OFFSET_Y = "offset_y"
         private const val NOTIFICATION_ID = 2001
+        private const val SETTLE_DELAY_MS = 450L
     }
 }

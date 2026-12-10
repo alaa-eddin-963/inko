@@ -15,6 +15,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import com.inklayer.app.InkLayerApp
 import com.inklayer.app.R
 import com.inklayer.app.capture.CaptureConsentActivity
+import com.inklayer.app.capture.CaptureSignals
 import com.inklayer.app.core.DrawingTool
 import com.inklayer.app.core.StrokeSerializer
 import com.inklayer.app.data.StickyNoteRepository
@@ -72,6 +73,12 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         // Turning the accessibility service on/off takes effect immediately, even mid-session.
         lifecycleScope.launch {
             PenInputService.connected.collect { updatePenCapture() }
+        }
+        lifecycleScope.launch {
+            CaptureSignals.hideOverlays.collect { hide ->
+                overlayManager.setHiddenForCapture(hide)
+                stickyNoteWindowManager.setHiddenForCapture(hide)
+            }
         }
         _running.value = true
     }
@@ -189,6 +196,10 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         val intent = Intent(this, CaptureConsentActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             putExtra(CaptureConsentActivity.EXTRA_STROKES_JSON, StrokeSerializer.toJson(strokes))
+            val loc = IntArray(2)
+            overlayManager.drawingView?.getLocationOnScreen(loc)
+            putExtra(CaptureConsentActivity.EXTRA_OFFSET_X, loc[0])
+            putExtra(CaptureConsentActivity.EXTRA_OFFSET_Y, loc[1])
         }
         startActivity(intent)
     }

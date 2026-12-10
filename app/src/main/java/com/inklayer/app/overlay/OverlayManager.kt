@@ -395,6 +395,22 @@ class OverlayManager<T>(
         }
     }
 
+    private val visibilityBeforeCapture = mutableMapOf<View, Int>()
+
+    /** Makes every InkLayer window invisible while a screenshot is taken, then restores them. */
+    fun setHiddenForCapture(hide: Boolean) {
+        val views = listOfNotNull(panelView, toolbarView, bubbleView, drawingView)
+        if (hide) {
+            views.forEach { v ->
+                if (v !in visibilityBeforeCapture) visibilityBeforeCapture[v] = v.visibility
+                v.visibility = View.INVISIBLE
+            }
+        } else {
+            visibilityBeforeCapture.forEach { (v, vis) -> v.visibility = vis }
+            visibilityBeforeCapture.clear()
+        }
+    }
+
     companion object {
         /** Android 12+ only lets touches pass through another app's overlay at <= 80% opacity. */
         private const val PASS_THROUGH_ALPHA = 0.8f
