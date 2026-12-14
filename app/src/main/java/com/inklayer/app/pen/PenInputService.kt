@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
+import com.inklayer.app.lens.ScreenTextReader
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +23,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * this service claims the stylus source: pen events come here (and are routed to the ink layer or
  * the toolbar by [handler]), while finger events never touch the filter and reach apps normally.
  * Outside Draw mode it claims nothing, so the pen works normally everywhere.
+ *
+ * It also gives the "Select text" tool access to the screen ([textReader]); the screen is read only
+ * at the moment the user marks something with that tool.
  */
 class PenInputService : AccessibilityService() {
 
@@ -107,6 +111,9 @@ class PenInputService : AccessibilityService() {
             wantIntercept = on
             instance?.applyIntercept()
         }
+
+        /** Reads marked text off the screen; null while the service is switched off. */
+        fun textReader(): ScreenTextReader? = instance?.let { ScreenTextReader(it) }
 
         fun openSettings(context: Context) {
             context.startActivity(

@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.LifecycleOwner
@@ -21,6 +22,19 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.inklayer.app.drawing.OverlayDrawingView
 import kotlin.math.abs
+
+/**
+ * On tablets Android first offers a WRAP_CONTENT window only 580dp, and Compose silently cuts off
+ * what doesn't fit. This reports "too small" so the window gets the width its content needs.
+ */
+private class FullWidthFrame(context: Context) : FrameLayout(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), heightMeasureSpec)
+        val needed = measuredWidth
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (needed > measuredWidth) setMeasuredDimension(measuredWidth or MEASURED_STATE_TOO_SMALL, measuredHeight)
+    }
+}
 
 /**
  * Owns the overlay windows (drawing surface, toolbar, floating bubble) and the switch between
@@ -59,7 +73,7 @@ class OverlayManager<T>(
         private set
     private var drawingParams: WindowManager.LayoutParams? = null
 
-    private var toolbarView: ComposeView? = null
+    private var toolbarView: View? = null
     private var toolbarParams: WindowManager.LayoutParams? = null
 
     private var panelView: ComposeView? = null
@@ -80,6 +94,19 @@ class OverlayManager<T>(
             field = value
             if (mode != OverlayMode.HIDDEN) setMode(mode)
         }
+
+    /** Hides the toolbar and ink while the meaning card is open, so they don't lie on top of it. */
+    var cardOpen: Boolean = false
+        set(value) {
+            field = value
+            updateVisibility()
+        }
+
+    private fun updateVisibility() {
+        val visibility = if (mode == OverlayMode.HIDDEN || cardOpen) View.GONE else View.VISIBLE
+        toolbarView?.visibility = visibility
+        drawingView?.visibility = visibility
+    }
 
     /** Adds the (hidden) drawing surface. Call before any other overlay window is added. */
     fun prepareDrawingSurface(): OverlayDrawingView {
@@ -136,12 +163,17 @@ class OverlayManager<T>(
             x = 0
             y = (32 * density).toInt()
         }
-        val view = composeView {
+        val toolbar = composeView {
             FloatingToolbar(
                 state = toolbarState,
                 onAction = onToolbarAction,
                 onDragHandle = { event -> dragWindow(event, toolbarView, params) }
             )
+        }
+        val view = FullWidthFrame(context).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            addView(toolbar)
         }
         windowManager.addView(view, params)
         toolbarView = view
@@ -237,19 +269,17 @@ class OverlayManager<T>(
         drawingParams?.let { params ->
             params.flags = flagsFor(newMode)
             params.alpha = alphaFor(newMode)
-            surface.visibility = if (newMode == OverlayMode.HIDDEN) View.GONE else View.VISIBLE
             runCatching { windowManager.updateViewLayout(surface, params) }
         }
         if (newMode == OverlayMode.HIDDEN) {
             toolbarState.panel = ToolbarPanel.NONE
-            toolbarView?.visibility = View.GONE
             panelView?.visibility = View.GONE
             bubbleView?.visibility = View.VISIBLE
         } else {
             ensureToolbar()
-            toolbarView?.visibility = View.VISIBLE
             bubbleView?.visibility = View.GONE
         }
+        updateVisibility()
     }
 
     /**

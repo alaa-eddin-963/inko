@@ -258,7 +258,8 @@ private fun HowToCard() {
             Step("2", "Tap Draw ↔ Touch to switch between writing and letting the pen use the app. Your ink stays.")
             Step("3", "Hold the S Pen side button to erase quickly.")
             Step("4", "Select text in any app and tap \"Save to InkLayer\" to keep it as a word or a note.")
-            Step("5", "Tap ✕ to hide the toolbar. Long-press the bubble, or use ⋯ → Turn off, to stop InkLayer.")
+            Step("5", "Text you can't select, like pictures or scans? Tap Select text on the toolbar, then circle, underline or tap it with the pen.")
+            Step("6", "Tap ✕ to hide the toolbar. Long-press the bubble, or use ⋯ → Turn off, to stop InkLayer.")
         }
     }
 }

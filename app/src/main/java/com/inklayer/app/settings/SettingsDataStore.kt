@@ -25,7 +25,9 @@ data class AppSettings(
     val theme: AppTheme = AppTheme.DARK,
     val startOverlayOnBoot: Boolean = false,
     /** Each app keeps its own ink; switching apps swaps it (needs the accessibility service). */
-    val separateInkPerApp: Boolean = true
+    val separateInkPerApp: Boolean = true,
+    /** Language tag that translations and explanations are shown in. */
+    val meaningLanguage: String = "ar"
 )
 
 class SettingsRepository(private val context: Context) {
@@ -38,6 +40,7 @@ class SettingsRepository(private val context: Context) {
         val THEME = stringPreferencesKey("theme")
         val START_ON_BOOT = booleanPreferencesKey("start_overlay_on_boot")
         val INK_PER_APP = booleanPreferencesKey("separate_ink_per_app")
+        val MEANING_LANGUAGE = stringPreferencesKey("meaning_language")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -53,7 +56,8 @@ class SettingsRepository(private val context: Context) {
                 ?.let { runCatching { AppTheme.valueOf(it) }.getOrNull() }
                 ?: AppTheme.DARK,
             startOverlayOnBoot = prefs[Keys.START_ON_BOOT] ?: false,
-            separateInkPerApp = prefs[Keys.INK_PER_APP] ?: true
+            separateInkPerApp = prefs[Keys.INK_PER_APP] ?: true,
+            meaningLanguage = prefs[Keys.MEANING_LANGUAGE] ?: "ar"
         )
     }
 
@@ -82,6 +86,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSeparateInkPerApp(enabled: Boolean) {
         context.dataStore.edit { it[Keys.INK_PER_APP] = enabled }
+    }
+
+    suspend fun setMeaningLanguage(tag: String) {
+        context.dataStore.edit { it[Keys.MEANING_LANGUAGE] = tag }
     }
 
     suspend fun resetFloatingButtonPosition() {

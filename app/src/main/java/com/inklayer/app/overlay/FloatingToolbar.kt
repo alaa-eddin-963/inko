@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.HighlightAlt
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MenuBook
@@ -122,6 +123,9 @@ fun FloatingToolbar(
                 }
                 ToolButton(Icons.Filled.HighlightAlt, "Lasso: circle ink to move or delete it", selected = drawing && state.tool == DrawingTool.LASSO) {
                     onAction(ToolbarAction.SelectTool(DrawingTool.LASSO))
+                }
+                ToolButton(Icons.Filled.DocumentScanner, "Select text: circle, underline or tap it", selected = drawing && state.tool == DrawingTool.TEXT_SELECT) {
+                    onAction(ToolbarAction.SelectTool(DrawingTool.TEXT_SELECT))
                 }
                 // Current colour + size; opens the style panel.
                 Box(
@@ -340,7 +344,7 @@ private fun MorePanel(onAction: (ToolbarAction) -> Unit) {
         MenuItem(Icons.Filled.StickyNote2, "New sticky note") { onAction(ToolbarAction.StickyNote) }
         MenuItem(Icons.Filled.Screenshot, "Save screenshot") { onAction(ToolbarAction.Save) }
         MenuItem(Icons.Filled.MenuBook, "Add vocabulary word") { onAction(ToolbarAction.Vocabulary) }
-        MenuItem(Icons.Filled.ContentPaste, "Save copied text") { onAction(ToolbarAction.SaveClipboard) }
+        MenuItem(Icons.Filled.ContentPaste, "Translate or save copied text") { onAction(ToolbarAction.SaveClipboard) }
         MenuItem(
             Icons.Filled.DeleteSweep,
             if (confirmClear) "Tap again to clear all ink" else "Clear all ink",

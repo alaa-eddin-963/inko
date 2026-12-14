@@ -6,4 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object CaptureSignals {
     /** True while a screenshot is being taken: every InkLayer window must be invisible. */
     val hideOverlays = MutableStateFlow(false)
+
+    /** True while the meaning card is on screen, so the toolbar and ink don't cover it. */
+    val cardOpen = MutableStateFlow(false)
 }

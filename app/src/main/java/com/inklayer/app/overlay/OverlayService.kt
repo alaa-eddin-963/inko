@@ -18,13 +18,16 @@ import com.inklayer.app.capture.CaptureConsentActivity
 import com.inklayer.app.capture.CaptureSignals
 import com.inklayer.app.capture.QuickSaveActivity
 import com.inklayer.app.core.DrawingTool
+import com.inklayer.app.core.InkPoint
 import com.inklayer.app.core.StrokeSerializer
 import com.inklayer.app.data.StickyNoteRepository
+import com.inklayer.app.lens.ScreenTextReader
 import com.inklayer.app.pen.PenInputService
 import com.inklayer.app.presentation.MainActivity
 import com.inklayer.app.settings.SettingsRepository
 import com.inklayer.app.settings.ToolbarOrientation
 import com.inklayer.app.sticky.StickyNoteWindowManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -90,6 +93,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 stickyNoteWindowManager.setHiddenForCapture(hide)
             }
         }
+        lifecycleScope.launch {
+            CaptureSignals.cardOpen.collect { overlayManager.cardOpen = it }
+        }
         _running.value = true
     }
 
@@ -105,7 +111,10 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         if (!initialized) {
             initialized = true
             // Drawing surface first, so every later window (toolbar, bubble, notes) stacks above it.
-            overlayManager.prepareDrawingSurface().onChanged = ::refreshHistory
+            overlayManager.prepareDrawingSurface().apply {
+                onChanged = ::refreshHistory
+                onTextMarked = ::openMarkedText
+            }
             stickyNoteWindowManager.restoreSavedNotes()
             lifecycleScope.launch {
                 val settings = settingsRepository.settings.first()
@@ -175,6 +184,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         val view = overlayManager.drawingView
         when (action) {
             is ToolbarAction.SelectTool -> {
+                if (action.tool == DrawingTool.TEXT_SELECT && !startTextSelect()) return
                 toolbarState.tool = action.tool
                 applyPenToView()
                 // Picking a tool means "I want to write now".
@@ -182,7 +192,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             }
             is ToolbarAction.SelectColor -> {
                 toolbarState.color = action.color
-                if (toolbarState.tool == DrawingTool.ERASER || toolbarState.tool == DrawingTool.LASSO) toolbarState.tool = DrawingTool.PEN
+                if (toolbarState.tool in NON_INK_TOOLS) toolbarState.tool = DrawingTool.PEN
                 applyPenToView()
                 if (overlayManager.mode != OverlayMode.WRITING) setMode(OverlayMode.WRITING)
                 lifecycleScope.launch { settingsRepository.setDefaultPenColor(action.color) }
@@ -232,6 +242,50 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 view?.clearAll()
             }
             ToolbarAction.TurnOff -> stopOverlay()
+        }
+    }
+
+    // ---- select text -------------------------------------------------------------------------
+
+    private var toolBeforeTextSelect = DrawingTool.PEN
+    private var readingText: Job? = null
+
+    /** False when the screen can't be read because the accessibility service is off. */
+    private fun startTextSelect(): Boolean {
+        if (PenInputService.textReader() == null) {
+            Toast.makeText(this, "To select text, turn on \"InkLayer finger touch while drawing\" here.", Toast.LENGTH_LONG).show()
+            setMode(OverlayMode.BROWSE)
+            PenInputService.openSettings(this)
+            return false
+        }
+        if (toolbarState.tool != DrawingTool.TEXT_SELECT) toolBeforeTextSelect = toolbarState.tool
+        Toast.makeText(this, "Circle, underline or tap text with the pen", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    /** Opens the marked text in the meaning card, then goes back to the tool used before. */
+    private fun openMarkedText(mark: List<InkPoint>) {
+        val reader = PenInputService.textReader() ?: return
+        if (readingText?.isActive == true) return
+        readingText = lifecycleScope.launch {
+            val message = when (val result = reader.read(mark)) {
+                is ScreenTextReader.Result.Found -> {
+                    toolbarState.tool = toolBeforeTextSelect
+                    setMode(OverlayMode.BROWSE)
+                    startActivity(
+                        Intent(this@OverlayService, QuickSaveActivity::class.java)
+                            .setAction(Intent.ACTION_PROCESS_TEXT)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            .putExtra(Intent.EXTRA_PROCESS_TEXT, result.text)
+                    )
+                    return@launch
+                }
+                ScreenTextReader.Result.Nothing -> "No text found there. Try circling it again."
+                ScreenTextReader.Result.Protected -> "This app doesn't allow its screen to be read."
+                ScreenTextReader.Result.NoAccess ->
+                    "Turn InkLayer off and on again in Accessibility settings to allow text selection."
+            }
+            Toast.makeText(this@OverlayService, message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -303,6 +357,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
 
     companion object {
         const val NOTIFICATION_ID = 1001
+        private val NON_INK_TOOLS = setOf(DrawingTool.ERASER, DrawingTool.LASSO, DrawingTool.TEXT_SELECT)
         const val ACTION_STOP = "com.inklayer.app.action.STOP_OVERLAY"
         const val ACTION_CREATE_NOTE = "com.inklayer.app.action.CREATE_NOTE"
 

@@ -1,10 +1,14 @@
 package com.inklayer.app.capture
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,11 +29,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -39,31 +51,39 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.inklayer.app.InkLayerApp
 import com.inklayer.app.core.Clipboard
 import com.inklayer.app.data.TextNoteRepository
 import com.inklayer.app.data.VocabularyRepository
+import com.inklayer.app.meaning.KnownLanguage
+import com.inklayer.app.meaning.Meaning
+import com.inklayer.app.meaning.OfflineTranslator
 import com.inklayer.app.presentation.theme.InkLayerTheme
 import com.inklayer.app.settings.AppTheme
 import com.inklayer.app.settings.SettingsRepository
 import com.inklayer.app.vocabulary.LANGUAGES
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Small sheet that floats over the current app to save a piece of text as a vocabulary word or a
- * note. Opened from:
+ * Meaning card that floats over the current app: translates a piece of text, asks Google AI about
+ * it, and saves it as a vocabulary word or a note. Opened from:
  *  - the text-selection menu of any app ("Save to InkLayer", ACTION_PROCESS_TEXT),
  *  - the share sheet (ACTION_SEND text/plain),
  *  - the floating toolbar's "Save copied text" (reads the clipboard once this window has focus;
@@ -73,6 +93,9 @@ class QuickSaveActivity : ComponentActivity() {
 
     private val text = MutableStateFlow("")
     private var readClipboardOnFocus = false
+
+    // Started "for result" because browsers only open as a partial sheet that way.
+    private val browserSheet = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,16 +112,24 @@ class QuickSaveActivity : ComponentActivity() {
         val notes = TextNoteRepository(app.database.textNoteDao())
         val settings = SettingsRepository(applicationContext)
 
+        val translator = OfflineTranslator(applicationContext)
+
         setContent {
-            val theme by settings.settings.collectAsState(initial = null)
+            val current by settings.settings.collectAsState(initial = null)
             val initialText by text.collectAsState()
-            InkLayerTheme(useDarkTheme = (theme?.theme ?: AppTheme.DARK) == AppTheme.DARK) {
+            InkLayerTheme(useDarkTheme = (current?.theme ?: AppTheme.DARK) == AppTheme.DARK) {
                 QuickSaveSheet(
                     initialText = initialText,
+                    translator = translator,
+                    meaningLanguage = current?.meaningLanguage,
+                    onMeaningLanguage = { tag -> lifecycleScope.launch { settings.setMeaningLanguage(tag) } },
+                    onAsk = ::askGoogleAi,
                     onCancel = { finish() },
-                    onSaveWord = { word, translation, language ->
+                    onSaveWord = { word, translation, language, meaning ->
                         lifecycleScope.launch {
-                            words.save(words.newEntry().copy(word = word, translation = translation, language = language))
+                            words.save(
+                                words.newEntry().copy(word = word, translation = translation, language = language, notes = meaning)
+                            )
                             Toast.makeText(this@QuickSaveActivity, "Saved to Vocabulary", Toast.LENGTH_SHORT).show()
                             finish()
                         }
@@ -113,6 +144,32 @@ class QuickSaveActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    /** Opens the question in a browser sheet beside or below the card. Sent only when tapped. */
+    private fun askGoogleAi(question: String) {
+        val metrics = resources.displayMetrics
+        val tab = CustomTabsIntent.Builder()
+            .setShowTitle(true)
+            .setInitialActivityHeightPx((metrics.heightPixels * 0.7f).toInt())
+            .setInitialActivityWidthPx((metrics.widthPixels * 0.45f).toInt())
+            .build()
+        tab.intent.data = Uri.parse(Meaning.askUrl(question))
+        try {
+            browserSheet.launch(tab.intent)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Install a browser to ask Google AI.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        CaptureSignals.cardOpen.value = true
+    }
+
+    override fun onStop() {
+        CaptureSignals.cardOpen.value = false
+        super.onStop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -135,20 +192,80 @@ class QuickSaveActivity : ComponentActivity() {
 
 private enum class SaveAs { WORD, NOTE }
 
+private sealed interface TranslateStatus {
+    data object Idle : TranslateStatus
+    data object NeedsDownload : TranslateStatus
+    data class Working(val downloading: Boolean) : TranslateStatus
+    data class Failed(val message: String) : TranslateStatus
+}
+
 @Composable
 private fun QuickSaveSheet(
     initialText: String,
+    translator: OfflineTranslator,
+    meaningLanguage: String?,
+    onMeaningLanguage: (String) -> Unit,
+    onAsk: (String) -> Unit,
     onCancel: () -> Unit,
-    onSaveWord: (word: String, translation: String, language: String) -> Unit,
+    onSaveWord: (word: String, translation: String, language: String, meaning: String) -> Unit,
     onSaveNote: (String) -> Unit
 ) {
     // Short selections are most likely words; longer ones notes.
     var saveAs by remember(initialText) {
-        mutableStateOf(if (initialText.isNotEmpty() && initialText.length <= 40 && initialText.count { it == ' ' } <= 3) SaveAs.WORD else SaveAs.NOTE)
+        mutableStateOf(if (Meaning.isWord(initialText)) SaveAs.WORD else SaveAs.NOTE)
     }
     var body by remember(initialText) { mutableStateOf(initialText) }
-    var translation by remember { mutableStateOf("") }
-    var language by remember { mutableStateOf(LANGUAGES.first()) }
+    var translation by remember(initialText) { mutableStateOf("") }
+    var translationEdited by remember(initialText) { mutableStateOf(false) }
+    var translatedTo by remember(initialText) { mutableStateOf<String?>(null) }
+    var includeTranslation by remember { mutableStateOf(true) }
+    var meaning by remember(initialText) { mutableStateOf("") }
+    var language by remember(initialText) { mutableStateOf(LANGUAGES.first()) }
+    var languageChosen by remember(initialText) { mutableStateOf(false) }
+    var detected by remember(initialText) { mutableStateOf<String?>(null) }
+    var status by remember(initialText) { mutableStateOf<TranslateStatus>(TranslateStatus.Idle) }
+    val scope = rememberCoroutineScope()
+    var job by remember { mutableStateOf<Job?>(null) }
+    val fieldStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content)
+
+    /** Runs by itself when the languages are already downloaded; downloads only when [asked]. */
+    fun translate(asked: Boolean) {
+        job?.cancel()
+        status = TranslateStatus.Idle
+        val text = body.trim()
+        val preferred = meaningLanguage ?: return
+        if (text.isEmpty() || (!asked && translationEdited)) return
+        job = scope.launch {
+            if (!languageChosen) {
+                detected = translator.detect(text)
+                detected?.let { language = KnownLanguage.fromTag(it)?.label ?: LANGUAGES.last() }
+            }
+            val source = KnownLanguage.fromLabel(language)?.tag
+                ?: detected?.takeIf { KnownLanguage.fromTag(it) == null }
+            if (source == null) {
+                if (asked) status = TranslateStatus.Failed("Choose the language of the text first.")
+                return@launch
+            }
+            val target = Meaning.targetFor(source, preferred)
+            val ready = translator.isReady(source, target)
+            if (!ready && !asked) {
+                status = TranslateStatus.NeedsDownload
+                return@launch
+            }
+            status = TranslateStatus.Working(downloading = !ready)
+            status = when (val result = translator.translate(text, source, target)) {
+                is OfflineTranslator.Result.Done -> {
+                    translation = result.text
+                    translationEdited = false
+                    translatedTo = target
+                    TranslateStatus.Idle
+                }
+                is OfflineTranslator.Result.Failed -> TranslateStatus.Failed(result.message)
+            }
+        }
+    }
+
+    LaunchedEffect(initialText, meaningLanguage) { translate(asked = false) }
 
     // Dimmed backdrop; tapping it cancels.
     Box(
@@ -171,7 +288,7 @@ private fun QuickSaveSheet(
                 Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("Save to InkLayer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("Meaning", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     SegmentedButton(
@@ -190,8 +307,21 @@ private fun QuickSaveSheet(
 
                 OutlinedTextField(
                     value = body,
-                    onValueChange = { body = it },
+                    onValueChange = {
+                        body = it
+                        // A translation of the old text must not be saved with the new one.
+                        job?.cancel()
+                        status = TranslateStatus.Idle
+                        if (!translationEdited) translation = ""
+                    },
+                    textStyle = fieldStyle,
                     label = { Text(if (saveAs == SaveAs.WORD) "Word" else "Note") },
+                    trailingIcon = {
+                        val context = LocalContext.current
+                        IconButton(enabled = body.isNotBlank(), onClick = { Clipboard.copy(context, body.trim()) }) {
+                            Icon(Icons.Filled.ContentCopy, "Copy text", Modifier.size(20.dp))
+                        }
+                    },
                     singleLine = saveAs == SaveAs.WORD,
                     minLines = if (saveAs == SaveAs.WORD) 1 else 3,
                     maxLines = 10,
@@ -199,19 +329,87 @@ private fun QuickSaveSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                ChipRow("Text is in", LANGUAGES, language) {
+                    language = it
+                    languageChosen = true
+                    translate(asked = false)
+                }
+                ChipRow(
+                    "Explain in",
+                    KnownLanguage.entries.map { it.label },
+                    KnownLanguage.fromTag(meaningLanguage)?.label
+                ) { label -> KnownLanguage.fromLabel(label)?.let { onMeaningLanguage(it.tag) } }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val working = status is TranslateStatus.Working
+                    FilledTonalButton(enabled = body.isNotBlank() && !working, onClick = { translate(asked = true) }) {
+                        if (working) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.Translate, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Translate")
+                    }
+                    FilledTonalButton(
+                        enabled = body.isNotBlank(),
+                        onClick = {
+                            val answerIn = KnownLanguage.fromTag(meaningLanguage) ?: KnownLanguage.ARABIC
+                            onAsk(Meaning.question(body, KnownLanguage.fromLabel(language)?.label, answerIn.label))
+                        }
+                    ) {
+                        Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ask Google AI")
+                    }
+                }
+                val hint = when (val s = status) {
+                    TranslateStatus.Idle -> null
+                    TranslateStatus.NeedsDownload -> "Tap Translate to download this language once (about 30 MB each). After that it works offline."
+                    is TranslateStatus.Working -> if (s.downloading) "Downloading the language. This happens only once…" else null
+                    is TranslateStatus.Failed -> s.message
+                }
+                hint?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (status is TranslateStatus.Failed) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = translation,
+                    onValueChange = {
+                        job?.cancel()
+                        status = TranslateStatus.Idle
+                        translation = it
+                        translationEdited = it.isNotEmpty()
+                    },
+                    textStyle = fieldStyle,
+                    label = {
+                        val to = KnownLanguage.fromTag(translatedTo)?.label
+                        Text(if (to != null && translation.isNotEmpty()) "Translation ($to)" else "Translation (optional)")
+                    },
+                    maxLines = 8,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 if (saveAs == SaveAs.WORD) {
                     OutlinedTextField(
-                        value = translation,
-                        onValueChange = { translation = it },
-                        label = { Text("Translation (optional)") },
-                        singleLine = true,
+                        value = meaning,
+                        onValueChange = { meaning = it },
+                        textStyle = fieldStyle,
+                        label = { Text("Explanation or notes (optional)") },
+                        maxLines = 8,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LANGUAGES.forEach { lang ->
-                            FilterChip(selected = language == lang, onClick = { language = lang }, label = { Text(lang) })
-                        }
+                } else if (translation.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { includeTranslation = !includeTranslation },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = includeTranslation, onCheckedChange = { includeTranslation = it })
+                        Text("Save the translation with the note")
                     }
                 }
 
@@ -222,11 +420,28 @@ private fun QuickSaveSheet(
                     Button(
                         enabled = body.isNotBlank(),
                         onClick = {
-                            if (saveAs == SaveAs.WORD) onSaveWord(body.trim(), translation.trim(), language)
+                            if (saveAs == SaveAs.WORD) onSaveWord(body.trim(), translation.trim(), language, meaning.trim())
+                            else if (includeTranslation && translation.isNotBlank()) onSaveNote(body.trim() + "\n\n" + translation.trim())
                             else onSaveNote(body.trim())
                         }
                     ) { Text(if (saveAs == SaveAs.WORD) "Save word" else "Save note") }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChipRow(label: String, options: List<String>, selected: String?, onSelect: (String) -> Unit) {
+    Column {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { option ->
+                FilterChip(selected = option == selected, onClick = { onSelect(option) }, label = { Text(option) })
             }
         }
     }

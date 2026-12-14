@@ -4,5 +4,7 @@
     android:summary="@string/pen_service_summary"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:notificationTimeout="1000"
-    android:canRetrieveWindowContent="false" />
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true" />

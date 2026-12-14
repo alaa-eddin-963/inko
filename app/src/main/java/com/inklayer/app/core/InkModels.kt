@@ -9,7 +9,9 @@ enum class DrawingTool {
     /** Ink that fades away by itself shortly after you stop writing; never saved or undoable. */
     TEMPORARY,
     /** Selection tool: circle ink to move or delete it. Never stored as a stroke. */
-    LASSO
+    LASSO,
+    /** Marks text on the screen underneath to open it in the meaning card. Never stored as a stroke. */
+    TEXT_SELECT
 }
 
 data class InkPoint(

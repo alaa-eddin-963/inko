@@ -91,7 +91,7 @@ object StrokeRenderer {
             strokeCap = Paint.Cap.ROUND
             isDither = true
             when (tool) {
-                DrawingTool.PEN, DrawingTool.TEMPORARY, DrawingTool.LASSO -> { this.color = color.toInt(); strokeWidth = width; alpha = 255 }
+                DrawingTool.PEN, DrawingTool.TEMPORARY, DrawingTool.LASSO, DrawingTool.TEXT_SELECT -> { this.color = color.toInt(); strokeWidth = width; alpha = 255 }
                 DrawingTool.HIGHLIGHTER -> { this.color = color.toInt(); strokeWidth = width * 4; alpha = 110 }
                 DrawingTool.ERASER -> {
                     this.color = Color.TRANSPARENT

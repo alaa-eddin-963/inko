@@ -31,6 +31,9 @@ Android SDK platform 36 / build-tools 36.1.0 were already installed locally.
 ./gradlew.bat :app:testDebugUnitTest
 ```
 
+The APK only contains arm64 native code (the tablet's processor) to keep it small. To run it on a PC
+emulator, add `-Pemulator` to the build command.
+
 The debug APK is also copied to `./out/InkLayer-debug.apk`.
 
 ## Install on the Galaxy Tab S8+
@@ -66,6 +69,13 @@ The debug APK is also copied to `./out/InkLayer-debug.apk`.
 - Independent floating sticky notes: their own WindowManager windows, drag, resize, pin,
   minimize, color, and Room persistence restored when the overlay service restarts.
 - Offline vocabulary manager (Room): add/edit/delete, search, language filter, learned toggle.
+- Meaning card (select text in any app → **Save to InkLayer**): free on-device translation with ML Kit
+  (each language is downloaded once), and **Ask Google AI**, which opens Google AI Mode in a browser
+  sheet with the question filled in. No API key; the text is sent to Google only when that is tapped.
+- **Select text** tool: circle, underline or tap text on the screen with the pen and it opens in the
+  meaning card. Uses the app's own text through the accessibility service (any language); pictures and
+  scans go through on-device ML Kit text recognition, which reads Latin letters only (not Arabic).
+  Apps that do not report letter positions (Chrome) give the whole paragraph for Arabic.
 - Settings via DataStore: floating button position, default pen color/width, toolbar orientation,
   theme, boot-start preference (flag is persisted; see "Not yet wired" below).
 - Unit tests for the drawing engine (stroke recording, undo/redo/clear, eraser intersection,

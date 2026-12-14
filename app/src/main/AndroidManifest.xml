@@ -13,6 +13,10 @@
     <!-- Start the overlay after reboot when the user turned that on -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Meaning card: one-time download of translation languages -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <uses-feature android:name="android.hardware.faketouch" android:required="false" />
 
     <!-- Lets "separate ink per app" recognise which app's screen is open (launchable apps only) -->
@@ -52,6 +56,7 @@
             android:theme="@style/Theme.InkLayer.Sheet"
             android:excludeFromRecents="true"
             android:taskAffinity=""
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />

@@ -16,6 +16,13 @@ android {
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // ML Kit ships native code for four processor types; the tablet only needs arm64.
+        // Build with -Pemulator to also run on a PC emulator.
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (project.hasProperty("emulator")) abiFilters += "x86_64"
+        }
     }
 
     buildTypes {
@@ -75,7 +82,15 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     implementation("com.google.code.gson:gson:2.11.0")
+
+    // Meaning card: free on-device translation, and "Ask Google AI" in a browser sheet
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
+    // "Select text" tool: reads text in pictures on the device (Latin letters)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("androidx.browser:browser:1.8.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")

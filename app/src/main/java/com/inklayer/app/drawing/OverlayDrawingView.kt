@@ -33,6 +33,7 @@ class OverlayDrawingView @JvmOverloads constructor(
     var currentTool: DrawingTool = DrawingTool.PEN
         set(value) {
             if (field == DrawingTool.LASSO && value != DrawingTool.LASSO) clearSelection()
+            if (value != DrawingTool.TEXT_SELECT) textMark = null
             field = value
         }
     var currentColor: Long = 0xFF3A86FF
@@ -40,6 +41,8 @@ class OverlayDrawingView @JvmOverloads constructor(
     var eraserMode: EraserMode = EraserMode.STROKE
     var acceptFingerInput: Boolean = false
     var onStrokeFinished: ((InkStroke) -> Unit)? = null
+    /** A finished "select text" mark, in screen coordinates. */
+    var onTextMarked: ((List<InkPoint>) -> Unit)? = null
     /** Called whenever the stroke list changes (stroke added/erased/moved, undo, redo, clear, load). */
     var onChanged: (() -> Unit)? = null
 
@@ -57,6 +60,9 @@ class OverlayDrawingView @JvmOverloads constructor(
     private var tempPoints: MutableList<InkPoint>? = null
     private var tempDrawing = false
     private var tempLastActivity = 0L
+
+    // ---- "select text" mark ----
+    private var textMark: MutableList<InkPoint>? = null
 
     // ---- lasso selection ----
     private var lassoPoints: MutableList<InkPoint>? = null
@@ -77,6 +83,13 @@ class OverlayDrawingView @JvmOverloads constructor(
         strokeWidth = 2f * density
         color = accent
         pathEffect = DashPathEffect(floatArrayOf(8f * density, 6f * density), 0f)
+    }
+    private val textMarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = accent
     }
     private val selectionFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x184C9AFF }
     private val buttonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF21B1C24.toInt() }
@@ -114,6 +127,7 @@ class OverlayDrawingView @JvmOverloads constructor(
 
         if (effectiveTool == DrawingTool.TEMPORARY) return handleTemporary(event, isStylus)
         if (effectiveTool == DrawingTool.LASSO) return handleLasso(event)
+        if (effectiveTool == DrawingTool.TEXT_SELECT) return handleTextMark(event)
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -140,6 +154,31 @@ class OverlayDrawingView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> engine.cancelStroke()
+            else -> return false
+        }
+        invalidate()
+        return true
+    }
+
+    // ---- select text --------------------------------------------------------------------------
+
+    private fun handleTextMark(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> textMark = mutableListOf(InkPoint(event.x, event.y))
+            MotionEvent.ACTION_MOVE -> {
+                val mark = textMark ?: return true
+                for (i in 0 until event.historySize) mark += InkPoint(event.getHistoricalX(i), event.getHistoricalY(i))
+                mark += InkPoint(event.x, event.y)
+            }
+            MotionEvent.ACTION_UP -> {
+                val mark = textMark
+                textMark = null
+                if (mark != null) {
+                    val loc = IntArray(2).also { getLocationOnScreen(it) }
+                    onTextMarked?.invoke(mark.map { InkPoint(it.x + loc[0], it.y + loc[1]) })
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> textMark = null
             else -> return false
         }
         invalidate()
@@ -342,6 +381,9 @@ class OverlayDrawingView @JvmOverloads constructor(
         if (selection.isNotEmpty()) drawSelection(canvas)
         lassoPoints?.let { pts ->
             if (pts.size > 1) canvas.drawPath(StrokeRenderer.smoothPath(pts), lassoPaint)
+        }
+        textMark?.let { pts ->
+            if (pts.size > 1) canvas.drawPath(StrokeRenderer.smoothPath(pts), textMarkPaint)
         }
         engine.activeStroke()?.let { StrokeRenderer.drawStroke(canvas, it) }
         drawTemporary(canvas)
