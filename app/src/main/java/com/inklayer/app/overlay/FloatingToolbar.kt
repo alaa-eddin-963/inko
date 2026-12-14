@@ -1,9 +1,11 @@
 package com.inklayer.app.overlay
 
 import android.view.MotionEvent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +72,12 @@ private val MutedColor = Color(0x66E8E8F0)
 private val Accent = Color(0xFF4C9AFF)
 private val AccentSoft = Color(0x334C9AFF)
 private val Danger = Color(0xFFFF6B6B)
+private const val FADED = 0.3f
+
+private val INK_TOOLS = setOf(DrawingTool.PEN, DrawingTool.HIGHLIGHTER, DrawingTool.TEMPORARY)
+
+/** Tools that live in the "more" menu instead of the bar. */
+private val MENU_TOOLS = setOf(DrawingTool.LASSO, DrawingTool.TEMPORARY)
 
 /**
  * The floating toolbar shown while InkLayer is active. Lives in its own overlay window that is
@@ -111,18 +120,12 @@ fun FloatingToolbar(
                 ToolButton(Icons.Filled.BorderColor, "Highlighter", selected = drawing && state.tool == DrawingTool.HIGHLIGHTER) {
                     onAction(ToolbarAction.SelectTool(DrawingTool.HIGHLIGHTER))
                 }
-                ToolButton(Icons.Filled.AutoAwesome, "Temporary pen (fades away)", selected = drawing && state.tool == DrawingTool.TEMPORARY) {
-                    onAction(ToolbarAction.SelectTool(DrawingTool.TEMPORARY))
-                }
                 ToolButton(Icons.Filled.AutoFixNormal, "Eraser (tap again for options)", selected = drawing && state.tool == DrawingTool.ERASER) {
                     if (drawing && state.tool == DrawingTool.ERASER) {
                         state.panel = if (state.panel == ToolbarPanel.ERASER) ToolbarPanel.NONE else ToolbarPanel.ERASER
                     } else {
                         onAction(ToolbarAction.SelectTool(DrawingTool.ERASER))
                     }
-                }
-                ToolButton(Icons.Filled.HighlightAlt, "Lasso: circle ink to move or delete it", selected = drawing && state.tool == DrawingTool.LASSO) {
-                    onAction(ToolbarAction.SelectTool(DrawingTool.LASSO))
                 }
                 ToolButton(Icons.Filled.DocumentScanner, "Select text: circle, underline or tap it", selected = drawing && state.tool == DrawingTool.TEXT_SELECT) {
                     onAction(ToolbarAction.SelectTool(DrawingTool.TEXT_SELECT))
@@ -150,10 +153,9 @@ fun FloatingToolbar(
                 Divider(vertical)
 
                 ToolButton(Icons.AutoMirrored.Filled.Undo, "Undo", enabled = state.canUndo) { onAction(ToolbarAction.Undo) }
-                ToolButton(Icons.AutoMirrored.Filled.Redo, "Redo", enabled = state.canRedo) { onAction(ToolbarAction.Redo) }
                 Divider(vertical)
 
-                ToolButton(Icons.Filled.MoreHoriz, "More", selected = state.panel == ToolbarPanel.MORE) {
+                ToolButton(Icons.Filled.MoreHoriz, "More", selected = state.panel == ToolbarPanel.MORE || (drawing && state.tool in MENU_TOOLS)) {
                     state.panel = if (state.panel == ToolbarPanel.MORE) ToolbarPanel.NONE else ToolbarPanel.MORE
                 }
                 ToolButton(Icons.Filled.Close, "Close toolbar") { onAction(ToolbarAction.Close) }
@@ -161,7 +163,79 @@ fun FloatingToolbar(
         }
     }
 
-    Box(Modifier.padding(8.dp)) { bar() }
+    val opacity by animateFloatAsState(if (state.look.faded) FADED else 1f, label = "toolbar opacity")
+    Box(Modifier.graphicsLayer { alpha = opacity }) {
+        when (state.look.size) {
+            ToolbarSize.FULL -> Box(Modifier.padding(8.dp)) { bar() }
+            ToolbarSize.PILL -> Pill(state, onAction)
+            ToolbarSize.LINE -> EdgeLine(state.onRight) { onAction(ToolbarAction.Wake) }
+        }
+    }
+}
+
+/** Small toolbar at the screen edge: the tool in use (opens all tools) and the Draw/Touch switch. */
+@Composable
+private fun Pill(state: ToolbarState, onAction: (ToolbarAction) -> Unit) {
+    val drawing = state.mode == OverlayMode.WRITING
+    Column(
+        Modifier
+            .padding(4.dp)
+            .shadow(6.dp, RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(26.dp))
+            .background(BarColor)
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(contentAlignment = Alignment.BottomCenter) {
+            ToolButton(iconOf(state.tool), "Open all tools", selected = drawing) { onAction(ToolbarAction.Expand) }
+            if (state.tool in INK_TOOLS) {
+                Box(
+                    Modifier
+                        .padding(bottom = 3.dp)
+                        .size(width = 16.dp, height = 5.dp)
+                        .clip(CircleShape)
+                        .background(Color(state.color))
+                        .border(0.5.dp, Color(0x88FFFFFF), CircleShape)
+                )
+            }
+        }
+        ModeToggle(drawing, vertical = true) { onAction(ToolbarAction.ToggleMode) }
+    }
+}
+
+/** All that stays during a full-screen video. The touch area is wider than the visible line. */
+@Composable
+private fun EdgeLine(onRight: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(width = 24.dp, height = 88.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = "Show toolbar",
+                onClick = onClick
+            ),
+        contentAlignment = if (onRight) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Box(
+            Modifier
+                .padding(horizontal = 2.dp)
+                .size(width = 4.dp, height = 64.dp)
+                .clip(CircleShape)
+                .background(Color(0x80FFFFFF))
+                .border(0.5.dp, Color(0x66000000), CircleShape)
+        )
+    }
+}
+
+private fun iconOf(tool: DrawingTool): ImageVector = when (tool) {
+    DrawingTool.HIGHLIGHTER -> Icons.Filled.BorderColor
+    DrawingTool.TEMPORARY -> Icons.Filled.AutoAwesome
+    DrawingTool.ERASER -> Icons.Filled.AutoFixNormal
+    DrawingTool.LASSO -> Icons.Filled.HighlightAlt
+    DrawingTool.TEXT_SELECT -> Icons.Filled.DocumentScanner
+    else -> Icons.Filled.Edit
 }
 
 /**
@@ -181,7 +255,7 @@ fun ToolbarPanelContent(state: ToolbarState, onAction: (ToolbarAction) -> Unit) 
         ) {
             when (state.panel) {
                 ToolbarPanel.STYLE -> StylePanel(state, onAction)
-                ToolbarPanel.MORE -> MorePanel(onAction)
+                ToolbarPanel.MORE -> MorePanel(state, onAction)
                 ToolbarPanel.ERASER -> EraserPanel(state, onAction)
                 ToolbarPanel.NONE -> Unit
             }
@@ -335,12 +409,29 @@ private fun EraserPanel(state: ToolbarState, onAction: (ToolbarAction) -> Unit) 
 }
 
 @Composable
-private fun MorePanel(onAction: (ToolbarAction) -> Unit) {
+private fun MorePanel(state: ToolbarState, onAction: (ToolbarAction) -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
     LaunchedEffect(confirmClear) {
         if (confirmClear) { delay(3000); confirmClear = false }
     }
     Column(Modifier.width(IntrinsicSize.Max).widthIn(min = 220.dp)) {
+        MenuItem(
+            Icons.AutoMirrored.Filled.Redo,
+            "Redo",
+            tint = if (state.canRedo) IconColor else MutedColor
+        ) { if (state.canRedo) onAction(ToolbarAction.Redo) }
+        @Composable
+        fun tool(tool: DrawingTool, label: String) = MenuItem(
+            iconOf(tool),
+            label,
+            tint = if (state.mode == OverlayMode.WRITING && state.tool == tool) Accent else IconColor
+        ) {
+            state.panel = ToolbarPanel.NONE
+            onAction(ToolbarAction.SelectTool(tool))
+        }
+        tool(DrawingTool.LASSO, "Lasso: move or delete ink")
+        tool(DrawingTool.TEMPORARY, "Temporary pen (fades away)")
+        Box(Modifier.padding(vertical = 4.dp).height(1.dp).fillMaxWidth().background(DividerColor))
         MenuItem(Icons.Filled.StickyNote2, "New sticky note") { onAction(ToolbarAction.StickyNote) }
         MenuItem(Icons.Filled.Screenshot, "Save screenshot") { onAction(ToolbarAction.Save) }
         MenuItem(Icons.Filled.MenuBook, "Add vocabulary word") { onAction(ToolbarAction.Vocabulary) }

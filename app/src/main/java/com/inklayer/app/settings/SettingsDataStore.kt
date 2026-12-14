@@ -23,6 +23,11 @@ data class AppSettings(
     val defaultPenColor: Long = 0xFF3A86FF,
     val defaultPenWidth: Float = 6f,
     val toolbarOrientation: ToolbarOrientation = ToolbarOrientation.HORIZONTAL,
+    /** The toolbar shrinks to a small pill at the screen edge, and fades, while it is not used. */
+    val smallToolbar: Boolean = true,
+    val toolbarOnRight: Boolean = true,
+    /** Distance from the top, as a share of the screen height. */
+    val toolbarHeight: Float = 0.3f,
     val theme: AppTheme = AppTheme.DARK,
     val startOverlayOnBoot: Boolean = false,
     /** Each app keeps its own ink; switching apps swaps it (needs the accessibility service). */
@@ -46,6 +51,9 @@ class SettingsRepository(private val context: Context) {
         val PEN_COLOR = longPreferencesKey("default_pen_color")
         val PEN_WIDTH = floatPreferencesKey("default_pen_width")
         val TOOLBAR_ORIENTATION = stringPreferencesKey("toolbar_orientation")
+        val SMALL_TOOLBAR = booleanPreferencesKey("small_toolbar")
+        val TOOLBAR_ON_RIGHT = booleanPreferencesKey("toolbar_on_right")
+        val TOOLBAR_HEIGHT = floatPreferencesKey("toolbar_height")
         val THEME = stringPreferencesKey("theme")
         val START_ON_BOOT = booleanPreferencesKey("start_overlay_on_boot")
         val INK_PER_APP = booleanPreferencesKey("separate_ink_per_app")
@@ -63,6 +71,9 @@ class SettingsRepository(private val context: Context) {
             toolbarOrientation = prefs[Keys.TOOLBAR_ORIENTATION]
                 ?.let { runCatching { ToolbarOrientation.valueOf(it) }.getOrNull() }
                 ?: ToolbarOrientation.HORIZONTAL,
+            smallToolbar = prefs[Keys.SMALL_TOOLBAR] ?: true,
+            toolbarOnRight = prefs[Keys.TOOLBAR_ON_RIGHT] ?: true,
+            toolbarHeight = prefs[Keys.TOOLBAR_HEIGHT] ?: 0.3f,
             theme = prefs[Keys.THEME]
                 ?.let { runCatching { AppTheme.valueOf(it) }.getOrNull() }
                 ?: AppTheme.DARK,
@@ -91,6 +102,17 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setToolbarOrientation(orientation: ToolbarOrientation) {
         context.dataStore.edit { it[Keys.TOOLBAR_ORIENTATION] = orientation.name }
+    }
+
+    suspend fun setSmallToolbar(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SMALL_TOOLBAR] = enabled }
+    }
+
+    suspend fun setToolbarPlace(onRight: Boolean, height: Float) {
+        context.dataStore.edit {
+            it[Keys.TOOLBAR_ON_RIGHT] = onRight
+            it[Keys.TOOLBAR_HEIGHT] = height
+        }
     }
 
     suspend fun setTheme(theme: AppTheme) {

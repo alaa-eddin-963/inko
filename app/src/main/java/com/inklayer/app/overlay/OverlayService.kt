@@ -71,6 +71,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 stopOverlay()
             },
             onBubbleMoved = { x, y -> lifecycleScope.launch { settingsRepository.setFloatingButtonPosition(x, y) } },
+            onToolbarMoved = { onRight, height ->
+                lifecycleScope.launch { settingsRepository.setToolbarPlace(onRight, height) }
+            },
             extraPenTargets = { stickyNoteWindowManager.views() }
         )
         PenInputService.handler = { overlayManager.routePenEvent(it) }
@@ -82,6 +85,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             settingsRepository.settings.collect { s ->
                 separateInkPerApp = s.separateInkPerApp
                 toolbarState.vertical = s.toolbarOrientation == ToolbarOrientation.VERTICAL
+                overlayManager.compact = s.smallToolbar
+                overlayManager.setToolbarPlace(s.toolbarOnRight, s.toolbarHeight)
             }
         }
         lifecycleScope.launch {
@@ -213,6 +218,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                 toolbarState.panel = ToolbarPanel.NONE
                 setMode(if (overlayManager.mode == OverlayMode.WRITING) OverlayMode.BROWSE else OverlayMode.WRITING)
             }
+            ToolbarAction.Expand -> overlayManager.expandToolbar()
+            ToolbarAction.Wake -> overlayManager.showPill()
             ToolbarAction.Close -> setMode(OverlayMode.HIDDEN)
             ToolbarAction.StickyNote -> {
                 toolbarState.panel = ToolbarPanel.NONE

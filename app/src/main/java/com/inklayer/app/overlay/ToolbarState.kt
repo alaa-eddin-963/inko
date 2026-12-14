@@ -19,6 +19,8 @@ sealed interface ToolbarAction {
     data object Undo : ToolbarAction
     data object Redo : ToolbarAction
     data object ToggleMode : ToolbarAction
+    data object Expand : ToolbarAction
+    data object Wake : ToolbarAction
     data object Close : ToolbarAction
     data object StickyNote : ToolbarAction
     data object Save : ToolbarAction
@@ -41,6 +43,9 @@ class ToolbarState {
     var canRedo by mutableStateOf(false)
     var panel by mutableStateOf(ToolbarPanel.NONE)
     var vertical by mutableStateOf(false)
+    var look by mutableStateOf(ToolbarLook(ToolbarSize.FULL))
+    /** True when the toolbar rests at the right edge of the screen, false for the left one. */
+    var onRight by mutableStateOf(true)
     var eraserMode by mutableStateOf(EraserMode.STROKE)
 
     val width: Float get() = WIDTHS[widthIndex]

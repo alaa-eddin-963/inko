@@ -254,7 +254,7 @@ private fun HowToCard() {
     ) {
         Column(Modifier.padding(20.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("How it works", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Step("1", "Tap the pen bubble to open the toolbar and start writing.")
+            Step("1", "Tap the pen bubble to open the toolbar and start writing. It shrinks to the edge of the screen; tap its pen to see all tools.")
             Step("2", "Tap Draw ↔ Touch to switch between writing and letting the pen use the app. Your ink stays.")
             Step("3", "Hold the S Pen side button to erase quickly.")
             Step("4", "Select text in any app and tap \"Save to InkLayer\" to keep it as a word or a note.")

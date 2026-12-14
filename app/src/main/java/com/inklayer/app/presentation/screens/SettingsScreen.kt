@@ -130,6 +130,11 @@ fun SettingsScreen(navController: NavHostController) {
 
                 Section("Toolbar & bubble") {
                     SwitchRow(
+                        "Small toolbar",
+                        "Shrinks to the edge of the screen when you don't use it, and hides during full-screen videos.",
+                        settings.smallToolbar
+                    ) { on -> scope.launch { repository.setSmallToolbar(on) } }
+                    SwitchRow(
                         "Vertical toolbar",
                         "Stack the tools in a column instead of a row.",
                         settings.toolbarOrientation == ToolbarOrientation.VERTICAL

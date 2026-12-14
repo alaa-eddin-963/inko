@@ -3,6 +3,8 @@ package com.inklayer.app.overlay
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +16,8 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -26,8 +30,34 @@ import kotlin.math.abs
 /**
  * On tablets Android first offers a WRAP_CONTENT window only 580dp, and Compose silently cuts off
  * what doesn't fit. This reports "too small" so the window gets the width its content needs.
+ *
+ * It also sees every touch first: [onTouch] hears about all of them, and [onDrag] can take one over
+ * (by returning true) to move the window, so the small toolbar can be dragged by its buttons.
  */
-private class FullWidthFrame(context: Context) : FrameLayout(context) {
+private class ToolbarFrame(
+    context: Context,
+    private val onTouch: () -> Unit,
+    private val onDrag: (MotionEvent) -> Boolean
+) : FrameLayout(context) {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        onTouch()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean = onDrag(event)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        onDrag(event)
+        return true
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // At the screen edge, dragging the toolbar must not count as the "back" swipe.
+        systemGestureExclusionRects = listOf(Rect(0, 0, width, height))
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), heightMeasureSpec)
         val needed = measuredWidth
@@ -53,6 +83,7 @@ class OverlayManager<T>(
     private val onBubbleTap: () -> Unit,
     private val onBubbleLongPress: () -> Unit,
     private val onBubbleMoved: (x: Int, y: Int) -> Unit,
+    private val onToolbarMoved: (onRight: Boolean, height: Float) -> Unit,
     /** Other windows the pen may land on (sticky notes), topmost first. */
     private val extraPenTargets: () -> Collection<View> = { emptyList() }
 ) where T : LifecycleOwner, T : SavedStateRegistryOwner {
@@ -100,7 +131,138 @@ class OverlayManager<T>(
         set(value) {
             field = value
             updateVisibility()
+            wakeToolbar()
         }
+
+    // ---- small toolbar -----------------------------------------------------------------------
+
+    /** Small toolbar: rests at a screen edge and gets out of the way. Off = always the full bar. */
+    var compact: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            toolbarState.look = ToolbarLook(ToolbarSize.FULL)
+            placeToolbar()
+            scheduleAutoHide()
+        }
+
+    /** Resting height, as a share of the screen so it survives rotation. */
+    private var toolbarHeight = 0.3f
+    private var video = false
+
+    fun setToolbarPlace(onRight: Boolean, height: Float) {
+        if (toolbarState.onRight == onRight && toolbarHeight == height) return
+        toolbarState.onRight = onRight
+        toolbarHeight = height
+        placeToolbar()
+    }
+
+    fun expandToolbar() {
+        setLook(ToolbarLook(ToolbarSize.FULL))
+        scheduleAutoHide()
+    }
+
+    /** Any use of the toolbar makes it solid again and restarts the wait. */
+    fun wakeToolbar() {
+        if (toolbarState.look.faded) toolbarState.look = toolbarState.look.copy(faded = false)
+        scheduleAutoHide()
+    }
+
+    /** Brings the pill back from the edge line. */
+    fun showPill() {
+        setLook(ToolbarLook(ToolbarSize.PILL))
+        scheduleAutoHide()
+    }
+
+    private fun setLook(look: ToolbarLook) {
+        val resized = look.size != toolbarState.look.size
+        toolbarState.look = look
+        if (resized) placeToolbar()
+    }
+
+    private val autoHide = Runnable {
+        val step = ToolbarAutoHide.next(toolbarState.look, video) ?: return@Runnable
+        // Never change it under the user's hand or while a menu hangs on it.
+        if (!dragging && toolbarState.panel == ToolbarPanel.NONE) setLook(step.look)
+        scheduleAutoHide()
+    }
+
+    private fun scheduleAutoHide() {
+        handler.removeCallbacks(autoHide)
+        if (!compact || mode == OverlayMode.HIDDEN || cardOpen || toolbarState.panel != ToolbarPanel.NONE) return
+        ToolbarAutoHide.next(toolbarState.look, video)?.let { handler.postDelayed(autoHide, it.afterMs) }
+    }
+
+    /** Puts the toolbar at its edge. The edge is a gravity, so it holds while the window resizes. */
+    private fun placeToolbar() {
+        val view = toolbarView ?: return
+        val params = toolbarParams ?: return
+        placeToolbar(params)
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun placeToolbar(params: WindowManager.LayoutParams) {
+        params.x = 0
+        if (compact) {
+            params.gravity = Gravity.TOP or (if (toolbarState.onRight) Gravity.END else Gravity.START)
+            params.y = (toolbarHeight * screenHeight()).toInt()
+        } else {
+            params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            params.y = (32 * density).toInt()
+        }
+    }
+
+    // The ink layer fills the same area the other windows are placed in.
+    private fun screenWidth() = drawingView?.width?.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
+    private fun screenHeight() = drawingView?.height?.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
+
+    /** Remembers the nearest edge after a drag. The pill snaps to it; the full bar stays put. */
+    private fun toolbarDropped(view: View, params: WindowManager.LayoutParams) {
+        if (!compact) return
+        toolbarState.onRight = params.x + view.width / 2 > screenWidth() / 2
+        toolbarHeight = (params.y.toFloat() / screenHeight()).coerceIn(0f, 0.9f)
+        if (toolbarState.look.size != ToolbarSize.FULL) placeToolbar()
+        onToolbarMoved(toolbarState.onRight, toolbarHeight)
+    }
+
+    private fun dragToolbar(event: MotionEvent, params: WindowManager.LayoutParams): Boolean {
+        val view = toolbarView ?: return false
+        val wasDragging = dragging
+        dragWindow(event, view, params)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            if (wasDragging) toolbarDropped(view, params)
+            return wasDragging
+        }
+        return dragging
+    }
+
+    // ---- full-screen video -------------------------------------------------------------------
+
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private var fullScreen = false
+        set(value) {
+            if (field == value) return
+            field = value
+            handler.removeCallbacks(checkVideo)
+            if (value) checkVideo.run() else setVideo(false)
+        }
+
+    /**
+     * Apps don't say that they play a video, so it is guessed: full screen with sound. Once seen it
+     * holds until the app leaves full screen, so pausing doesn't bring the toolbar back.
+     */
+    private val checkVideo = object : Runnable {
+        override fun run() {
+            if (audio?.isMusicActive == true) setVideo(true)
+            else handler.postDelayed(this, VIDEO_CHECK_MS)
+        }
+    }
+
+    private fun setVideo(value: Boolean) {
+        if (video == value) return
+        video = value
+        scheduleAutoHide()
+    }
 
     private fun updateVisibility() {
         val visibility = if (mode == OverlayMode.HIDDEN || cardOpen) View.GONE else View.VISIBLE
@@ -109,6 +271,7 @@ class OverlayManager<T>(
     }
 
     /** Adds the (hidden) drawing surface. Call before any other overlay window is added. */
+    @SuppressLint("ClickableViewAccessibility")
     fun prepareDrawingSurface(): OverlayDrawingView {
         drawingView?.let { return it }
         val params = WindowManager.LayoutParams(
@@ -122,6 +285,22 @@ class OverlayManager<T>(
             alpha = alphaFor(OverlayMode.HIDDEN)
         }
         val view = OverlayDrawingView(context).apply { visibility = View.GONE }
+        // Starting to write puts the full toolbar away.
+        view.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && compact && toolbarState.look.size == ToolbarSize.FULL) {
+                toolbarState.panel = ToolbarPanel.NONE
+                showPill()
+            }
+            false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            fullScreen = !insets.isVisible(WindowInsetsCompat.Type.statusBars())
+            insets
+        }
+        view.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            val resized = r - l != oldR - oldL || b - t != oldB - oldT
+            if (resized && compact) view.post { placeToolbar() }
+        }
         windowManager.addView(view, params)
         drawingView = view
         drawingParams = params
@@ -158,19 +337,29 @@ class OverlayManager<T>(
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = 0
-            y = (32 * density).toInt()
-        }
+        )
+        placeToolbar(params)
         val toolbar = composeView {
             FloatingToolbar(
                 state = toolbarState,
                 onAction = onToolbarAction,
-                onDragHandle = { event -> dragWindow(event, toolbarView, params) }
+                onDragHandle = { event ->
+                    val tapped = event.actionMasked == MotionEvent.ACTION_UP && !dragging
+                    dragToolbar(event, params)
+                    if (tapped && compact) {
+                        toolbarState.panel = ToolbarPanel.NONE
+                        showPill()
+                    }
+                    true
+                }
             )
         }
-        val view = FullWidthFrame(context).apply {
+        val view = ToolbarFrame(
+            context,
+            onTouch = ::wakeToolbar,
+            // The full bar is dragged by its handle only.
+            onDrag = { event -> toolbarState.look.size != ToolbarSize.FULL && dragToolbar(event, params) }
+        ).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             addView(toolbar)
@@ -225,6 +414,7 @@ class OverlayManager<T>(
                 } else {
                     pv.visibility = View.VISIBLE
                 }
+                scheduleAutoHide()
             }
         }
     }
@@ -264,6 +454,7 @@ class OverlayManager<T>(
     }
 
     fun setMode(newMode: OverlayMode) {
+        if (mode == OverlayMode.HIDDEN) setLook(ToolbarLook(ToolbarSize.FULL))
         toolbarState.mode = newMode
         val surface = prepareDrawingSurface()
         drawingParams?.let { params ->
@@ -280,6 +471,7 @@ class OverlayManager<T>(
             bubbleView?.visibility = View.GONE
         }
         updateVisibility()
+        wakeToolbar()
     }
 
     /**
@@ -359,7 +551,7 @@ class OverlayManager<T>(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 dragDownX = event.rawX; dragDownY = event.rawY
-                dragStartX = params.x; dragStartY = params.y
+                dragStartX = leftEdge(view, params); dragStartY = params.y
                 dragging = false
             }
             MotionEvent.ACTION_MOVE -> {
@@ -367,6 +559,7 @@ class OverlayManager<T>(
                 val dy = event.rawY - dragDownY
                 if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                     dragging = true
+                    params.gravity = Gravity.TOP or Gravity.START
                     toolbarState.panel = ToolbarPanel.NONE
                 }
                 if (dragging) {
@@ -378,6 +571,16 @@ class OverlayManager<T>(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
         }
         return true
+    }
+
+    /** Where the window starts from the left, whatever edge it is attached to. */
+    private fun leftEdge(view: View, params: WindowManager.LayoutParams): Int {
+        val room = screenWidth() - view.width
+        return when (params.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK) {
+            Gravity.END -> room - params.x
+            Gravity.CENTER_HORIZONTAL -> room / 2 + params.x
+            else -> params.x
+        }
     }
 
     /** Tap = open, drag = move, long-press = turn InkLayer off. */
@@ -444,6 +647,7 @@ class OverlayManager<T>(
     companion object {
         /** Android 12+ only lets touches pass through another app's overlay at <= 80% opacity. */
         private const val PASS_THROUGH_ALPHA = 0.8f
+        private const val VIDEO_CHECK_MS = 2_000L
     }
 
     fun teardown() {

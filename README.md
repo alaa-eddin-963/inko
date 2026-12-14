@@ -79,6 +79,10 @@ The debug APK is also copied to `./out/InkLayer-debug.apk`.
   meaning card. Uses the app's own text through the accessibility service (any language); pictures and
   scans go through on-device ML Kit text recognition, which reads Latin letters only (not Arabic).
   Apps that do not report letter positions (Chrome) give the whole paragraph for Arabic.
+- Small toolbar (Settings → Toolbar & bubble): when you start writing, or after 6 s unused, the toolbar
+  shrinks to a pill at the nearest screen edge, then fades. Drag the pill to move it; its place is
+  remembered. During full-screen video (guessed from hidden system bars + sound playing) only a thin
+  line stays at the edge; tap it to get the pill back. Lasso, temporary pen and redo are in the ⋯ menu.
 - Settings via DataStore: floating button position, default pen color/width, toolbar orientation,
   theme, boot-start preference (flag is persisted; see "Not yet wired" below).
 - Unit tests for the drawing engine (stroke recording, undo/redo/clear, eraser intersection,
