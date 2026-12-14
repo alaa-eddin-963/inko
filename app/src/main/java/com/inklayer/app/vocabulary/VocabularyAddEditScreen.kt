@@ -88,7 +88,7 @@ fun VocabularyAddEditScreen(navController: NavHostController, entryId: String?) 
         ) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field("Word", entry.word, { entry = entry.copy(word = it) })
-                Field("Translation", entry.translation, { entry = entry.copy(translation = it) })
+                Field("Translation or meaning", entry.translation, { entry = entry.copy(translation = it) }, singleLine = false)
 
                 Text("Language", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,5 +1,6 @@
 package com.inklayer.app.meaning
 
+import com.inklayer.app.settings.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,10 +29,27 @@ class MeaningTest {
         assertNull(Meaning.pickLanguage(emptyList()))
     }
 
-    @Test fun `target never equals the source`() {
-        assertEquals("ar", Meaning.targetFor("de", "ar"))
-        assertEquals("en", Meaning.targetFor("ar", "ar"))
-        assertEquals("de", Meaning.targetFor("en", "en"))
+    @Test fun `only English words in English use the dictionary`() {
+        assertEquals(MeaningWay.LOOK_UP, Meaning.wayFor("decision", "en", "en"))
+        assertEquals(MeaningWay.ASK_AI, Meaning.wayFor("We had no time to talk about it", "en", "en"))
+        assertEquals(MeaningWay.ASK_AI, Meaning.wayFor("Entscheidung", "de", "de"))
+        assertEquals(MeaningWay.TRANSLATE, Meaning.wayFor("decision", "en", "ar"))
+        assertEquals(MeaningWay.TRANSLATE, Meaning.wayFor("decision", null, "en"))
+    }
+
+    @Test fun `each text language keeps its own meaning language`() {
+        val settings = AppSettings()
+        assertEquals("en", settings.meaningLanguageFor("English"))
+        assertEquals("ar", settings.meaningLanguageFor("German"))
+        assertEquals("ar", settings.meaningLanguageFor("Other"))
+        assertEquals("en", settings.meaningLanguageFor("Arabic"))
+    }
+
+    @Test fun `no translation is asked for within one language`() {
+        for (text in listOf("decision", "We had no time to talk about it")) {
+            assertFalse(Meaning.question(text, "English", "English").contains("translation"))
+            assertTrue(Meaning.question(text, "English", "Arabic").contains("translation"))
+        }
     }
 
     @Test fun `question survives the web address unchanged`() {

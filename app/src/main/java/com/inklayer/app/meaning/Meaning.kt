@@ -14,6 +14,16 @@ enum class KnownLanguage(val label: String, val tag: String) {
     }
 }
 
+/** How the card explains a text. */
+enum class MeaningWay {
+    /** Offline translation into another language. */
+    TRANSLATE,
+    /** English word explained in English by the online dictionary. */
+    LOOK_UP,
+    /** Same language, but no dictionary for it: only Google AI can explain it. */
+    ASK_AI
+}
+
 /** Pure decisions behind the meaning card (no Android classes, so they run in JVM tests). */
 object Meaning {
     /** Longest text put in a question; it travels in a web address, which cannot be very long. */
@@ -35,22 +45,24 @@ object Meaning {
         return real.filter { KnownLanguage.fromTag(it.first) != null }.maxByOrNull { it.second }?.first
     }
 
-    /** Text already in the meaning language goes to English instead (or German, from English). */
-    fun targetFor(source: String, preferred: String): String = when {
-        source != preferred -> preferred
-        preferred == "en" -> "de"
-        else -> "en"
+    /** [source] is null while the language of the text is unknown. */
+    fun wayFor(text: String, source: String?, target: String): MeaningWay = when {
+        source != target -> MeaningWay.TRANSLATE
+        source == KnownLanguage.ENGLISH.tag && isWord(text) -> MeaningWay.LOOK_UP
+        else -> MeaningWay.ASK_AI
     }
 
     fun question(text: String, sourceLabel: String?, answerLabel: String): String {
         val quoted = "\"${text.trim().take(MAX_QUESTION_TEXT)}\""
         val from = sourceLabel?.let { "$it " }.orEmpty()
+        val sameLanguage = sourceLabel == answerLabel
         return if (isWord(text)) {
             "Explain the ${from}word or phrase $quoted in simple $answerLabel: its meaning, its grammar " +
-                "(article and plural, or verb forms), and two example sentences with translation."
+                "(article and plural, or verb forms), and two example sentences" + (if (sameLanguage) "." else " with translation.")
         } else {
             "Explain this ${from}text in simple $answerLabel: $quoted. " +
-                "Give the translation, the important words, and the grammar."
+                (if (sameLanguage) "Say it in easier words, then give" else "Give the translation,") +
+                " the important words and the grammar."
         }
     }
 

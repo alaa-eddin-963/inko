@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.inklayer.app.meaning.KnownLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -26,9 +27,17 @@ data class AppSettings(
     val startOverlayOnBoot: Boolean = false,
     /** Each app keeps its own ink; switching apps swaps it (needs the accessibility service). */
     val separateInkPerApp: Boolean = true,
-    /** Language tag that translations and explanations are shown in. */
-    val meaningLanguage: String = "ar"
-)
+    /** Language tags that text is explained in, depending on the language of the text. */
+    val meaningLanguage: String = "ar",
+    val meaningLanguageForEnglish: String = "en",
+    val meaningLanguageForArabic: String = "en"
+) {
+    fun meaningLanguageFor(textLanguage: String): String = when (KnownLanguage.fromLabel(textLanguage)) {
+        KnownLanguage.ENGLISH -> meaningLanguageForEnglish
+        KnownLanguage.ARABIC -> meaningLanguageForArabic
+        else -> meaningLanguage
+    }
+}
 
 class SettingsRepository(private val context: Context) {
     private object Keys {
@@ -41,6 +50,8 @@ class SettingsRepository(private val context: Context) {
         val START_ON_BOOT = booleanPreferencesKey("start_overlay_on_boot")
         val INK_PER_APP = booleanPreferencesKey("separate_ink_per_app")
         val MEANING_LANGUAGE = stringPreferencesKey("meaning_language")
+        val MEANING_LANGUAGE_EN = stringPreferencesKey("meaning_language_for_en")
+        val MEANING_LANGUAGE_AR = stringPreferencesKey("meaning_language_for_ar")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -57,7 +68,9 @@ class SettingsRepository(private val context: Context) {
                 ?: AppTheme.DARK,
             startOverlayOnBoot = prefs[Keys.START_ON_BOOT] ?: false,
             separateInkPerApp = prefs[Keys.INK_PER_APP] ?: true,
-            meaningLanguage = prefs[Keys.MEANING_LANGUAGE] ?: "ar"
+            meaningLanguage = prefs[Keys.MEANING_LANGUAGE] ?: "ar",
+            meaningLanguageForEnglish = prefs[Keys.MEANING_LANGUAGE_EN] ?: "en",
+            meaningLanguageForArabic = prefs[Keys.MEANING_LANGUAGE_AR] ?: "en"
         )
     }
 
@@ -88,8 +101,14 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.INK_PER_APP] = enabled }
     }
 
-    suspend fun setMeaningLanguage(tag: String) {
-        context.dataStore.edit { it[Keys.MEANING_LANGUAGE] = tag }
+    /** Remembered separately for each [textLanguage], so English can stay in English. */
+    suspend fun setMeaningLanguage(textLanguage: String, tag: String) {
+        val key = when (KnownLanguage.fromLabel(textLanguage)) {
+            KnownLanguage.ENGLISH -> Keys.MEANING_LANGUAGE_EN
+            KnownLanguage.ARABIC -> Keys.MEANING_LANGUAGE_AR
+            else -> Keys.MEANING_LANGUAGE
+        }
+        context.dataStore.edit { it[key] = tag }
     }
 
     suspend fun resetFloatingButtonPosition() {

@@ -70,10 +70,13 @@ import com.inklayer.app.InkLayerApp
 import com.inklayer.app.core.Clipboard
 import com.inklayer.app.data.TextNoteRepository
 import com.inklayer.app.data.VocabularyRepository
+import com.inklayer.app.meaning.EnglishDictionary
 import com.inklayer.app.meaning.KnownLanguage
 import com.inklayer.app.meaning.Meaning
+import com.inklayer.app.meaning.MeaningWay
 import com.inklayer.app.meaning.OfflineTranslator
 import com.inklayer.app.presentation.theme.InkLayerTheme
+import com.inklayer.app.settings.AppSettings
 import com.inklayer.app.settings.AppTheme
 import com.inklayer.app.settings.SettingsRepository
 import com.inklayer.app.vocabulary.LANGUAGES
@@ -82,8 +85,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Meaning card that floats over the current app: translates a piece of text, asks Google AI about
- * it, and saves it as a vocabulary word or a note. Opened from:
+ * Meaning card that floats over the current app: translates a piece of text, looks up English words
+ * in an English dictionary, asks Google AI about it, and saves it as a vocabulary word or a note. Opened from:
  *  - the text-selection menu of any app ("Save to InkLayer", ACTION_PROCESS_TEXT),
  *  - the share sheet (ACTION_SEND text/plain),
  *  - the floating toolbar's "Save copied text" (reads the clipboard once this window has focus;
@@ -121,8 +124,10 @@ class QuickSaveActivity : ComponentActivity() {
                 QuickSaveSheet(
                     initialText = initialText,
                     translator = translator,
-                    meaningLanguage = current?.meaningLanguage,
-                    onMeaningLanguage = { tag -> lifecycleScope.launch { settings.setMeaningLanguage(tag) } },
+                    settings = current,
+                    onMeaningLanguage = { textLanguage, tag ->
+                        lifecycleScope.launch { settings.setMeaningLanguage(textLanguage, tag) }
+                    },
                     onAsk = ::askGoogleAi,
                     onCancel = { finish() },
                     onSaveWord = { word, translation, language, meaning ->
@@ -195,6 +200,8 @@ private enum class SaveAs { WORD, NOTE }
 private sealed interface TranslateStatus {
     data object Idle : TranslateStatus
     data object NeedsDownload : TranslateStatus
+    data object CanLookUp : TranslateStatus
+    data object AskAi : TranslateStatus
     data class Working(val downloading: Boolean) : TranslateStatus
     data class Failed(val message: String) : TranslateStatus
 }
@@ -203,8 +210,8 @@ private sealed interface TranslateStatus {
 private fun QuickSaveSheet(
     initialText: String,
     translator: OfflineTranslator,
-    meaningLanguage: String?,
-    onMeaningLanguage: (String) -> Unit,
+    settings: AppSettings?,
+    onMeaningLanguage: (textLanguage: String, tag: String) -> Unit,
     onAsk: (String) -> Unit,
     onCancel: () -> Unit,
     onSaveWord: (word: String, translation: String, language: String, meaning: String) -> Unit,
@@ -228,25 +235,60 @@ private fun QuickSaveSheet(
     var job by remember { mutableStateOf<Job?>(null) }
     val fieldStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content)
 
-    /** Runs by itself when the languages are already downloaded; downloads only when [asked]. */
-    fun translate(asked: Boolean) {
+    fun sourceTag(): String? = KnownLanguage.fromLabel(language)?.tag
+        ?: detected?.takeIf { KnownLanguage.fromTag(it) == null }
+    val meaningLanguage = settings?.meaningLanguageFor(language)
+    val way = Meaning.wayFor(body, sourceTag(), meaningLanguage ?: KnownLanguage.ARABIC.tag)
+
+    /**
+     * Translates by itself when the languages are already downloaded. Downloading a language, or
+     * sending a word to the online dictionary, happens only when [asked] with the button for it.
+     */
+    fun findMeaning(asked: Boolean) {
         job?.cancel()
         status = TranslateStatus.Idle
         val text = body.trim()
-        val preferred = meaningLanguage ?: return
-        if (text.isEmpty() || (!asked && translationEdited)) return
+        if (settings == null || text.isEmpty() || (!asked && translationEdited)) return
+        val lookUpAsked = asked && way == MeaningWay.LOOK_UP
+        if (!translationEdited) {
+            translation = ""
+            translatedTo = null
+        }
         job = scope.launch {
             if (!languageChosen) {
                 detected = translator.detect(text)
                 detected?.let { language = KnownLanguage.fromTag(it)?.label ?: LANGUAGES.last() }
             }
-            val source = KnownLanguage.fromLabel(language)?.tag
-                ?: detected?.takeIf { KnownLanguage.fromTag(it) == null }
+            val source = sourceTag()
             if (source == null) {
                 if (asked) status = TranslateStatus.Failed("Choose the language of the text first.")
                 return@launch
             }
-            val target = Meaning.targetFor(source, preferred)
+            val target = settings.meaningLanguageFor(language)
+            when (Meaning.wayFor(text, source, target)) {
+                MeaningWay.TRANSLATE -> Unit
+                MeaningWay.ASK_AI -> {
+                    status = TranslateStatus.AskAi
+                    return@launch
+                }
+                MeaningWay.LOOK_UP -> {
+                    if (!lookUpAsked) {
+                        status = TranslateStatus.CanLookUp
+                        return@launch
+                    }
+                    status = TranslateStatus.Working(downloading = false)
+                    status = when (val result = EnglishDictionary.lookUp(text)) {
+                        is EnglishDictionary.Result.Found -> {
+                            translation = result.text
+                            translationEdited = false
+                            translatedTo = target
+                            TranslateStatus.Idle
+                        }
+                        is EnglishDictionary.Result.Failed -> TranslateStatus.Failed(result.message)
+                    }
+                    return@launch
+                }
+            }
             val ready = translator.isReady(source, target)
             if (!ready && !asked) {
                 status = TranslateStatus.NeedsDownload
@@ -265,7 +307,9 @@ private fun QuickSaveSheet(
         }
     }
 
-    LaunchedEffect(initialText, meaningLanguage) { translate(asked = false) }
+    LaunchedEffect(
+        initialText, settings?.meaningLanguage, settings?.meaningLanguageForEnglish, settings?.meaningLanguageForArabic
+    ) { findMeaning(asked = false) }
 
     // Dimmed backdrop; tapping it cancels.
     Box(
@@ -332,21 +376,24 @@ private fun QuickSaveSheet(
                 ChipRow("Text is in", LANGUAGES, language) {
                     language = it
                     languageChosen = true
-                    translate(asked = false)
+                    findMeaning(asked = false)
                 }
                 ChipRow(
                     "Explain in",
                     KnownLanguage.entries.map { it.label },
                     KnownLanguage.fromTag(meaningLanguage)?.label
-                ) { label -> KnownLanguage.fromLabel(label)?.let { onMeaningLanguage(it.tag) } }
+                ) { label -> KnownLanguage.fromLabel(label)?.let { onMeaningLanguage(language, it.tag) } }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val working = status is TranslateStatus.Working
-                    FilledTonalButton(enabled = body.isNotBlank() && !working, onClick = { translate(asked = true) }) {
-                        if (working) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Filled.Translate, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Translate")
+                    if (way != MeaningWay.ASK_AI) {
+                        val lookUp = way == MeaningWay.LOOK_UP
+                        FilledTonalButton(enabled = body.isNotBlank() && !working, onClick = { findMeaning(asked = true) }) {
+                            if (working) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(if (lookUp) Icons.Filled.MenuBook else Icons.Filled.Translate, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (lookUp) "Get meaning" else "Translate")
+                        }
                     }
                     FilledTonalButton(
                         enabled = body.isNotBlank(),
@@ -363,6 +410,8 @@ private fun QuickSaveSheet(
                 val hint = when (val s = status) {
                     TranslateStatus.Idle -> null
                     TranslateStatus.NeedsDownload -> "Tap Translate to download this language once (about 30 MB each). After that it works offline."
+                    TranslateStatus.CanLookUp -> "Tap Get meaning to look up this word in a free online English dictionary."
+                    TranslateStatus.AskAi -> "Tap Ask Google AI to have this explained in $language."
                     is TranslateStatus.Working -> if (s.downloading) "Downloading the language. This happens only once…" else null
                     is TranslateStatus.Failed -> s.message
                 }
@@ -386,9 +435,10 @@ private fun QuickSaveSheet(
                     textStyle = fieldStyle,
                     label = {
                         val to = KnownLanguage.fromTag(translatedTo)?.label
-                        Text(if (to != null && translation.isNotEmpty()) "Translation ($to)" else "Translation (optional)")
+                        val name = if (way == MeaningWay.TRANSLATE) "Translation" else "Meaning"
+                        Text(if (to != null && translation.isNotEmpty()) "$name ($to)" else "$name (optional)")
                     },
-                    maxLines = 8,
+                    maxLines = 12,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -409,7 +459,7 @@ private fun QuickSaveSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(checked = includeTranslation, onCheckedChange = { includeTranslation = it })
-                        Text("Save the translation with the note")
+                        Text(if (way == MeaningWay.TRANSLATE) "Save the translation with the note" else "Save the meaning with the note")
                     }
                 }
 

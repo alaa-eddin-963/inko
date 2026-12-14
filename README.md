@@ -72,6 +72,9 @@ The debug APK is also copied to `./out/InkLayer-debug.apk`.
 - Meaning card (select text in any app → **Save to InkLayer**): free on-device translation with ML Kit
   (each language is downloaded once), and **Ask Google AI**, which opens Google AI Mode in a browser
   sheet with the question filled in. No API key; the text is sent to Google only when that is tapped.
+  English words are explained in English by default: **Get meaning** looks the word up in the free
+  online dictionary dictionaryapi.dev (no key; the word is sent only when that is tapped). "Explain in"
+  is remembered separately for English, Arabic, and German/other text.
 - **Select text** tool: circle, underline or tap text on the screen with the pen and it opens in the
   meaning card. Uses the app's own text through the accessibility service (any language); pictures and
   scans go through on-device ML Kit text recognition, which reads Latin letters only (not Arabic).
